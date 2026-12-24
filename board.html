@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Burn board</title>
+<link rel="icon" id="icon" href="data:,">
+<style nonce="{{nonce}}">
+:root{color-scheme:dark;--bg:#10262E;--up:#17343E;--sel:#1B3B46;--line:#2F525E;--ink:#F1F7F6;--soft:#C9D9DB;--mute:#A3BBC0;--kid:#64909D;--past:#7FA6B1;--done:#8FD9A8;--bad:#FF8790;--narrow:"Barlow Semi Condensed","Avenir Next Condensed","Roboto Condensed",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,"Avenir Next",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{max-width:1560px;margin:0 auto;padding:20px clamp(16px,4vw,56px) 72px}
+h1,h2,h3,p{margin:0}
+a{color:inherit;text-underline-offset:4px}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
+.top{display:flex;flex-wrap:wrap;gap:4px 28px;font-size:15px;color:var(--mute);margin-bottom:28px}
+.top b{color:var(--ink);margin-right:auto}
+.live::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--done);margin-right:8px}
+.off .live,.paused .live{color:var(--ink);font-weight:600}.paused .live::before{background:none;border:2px solid var(--ink)}
+.off .live{color:var(--bad);font-weight:600}.off .live::before{background:none;border:2px solid var(--bad)}
+.top button{text-decoration:underline;text-underline-offset:4px;color:var(--ink)}
+.alert{background:var(--up);border:1px solid var(--bad);border-radius:8px;padding:10px 14px;margin-bottom:20px}
+h1{font:500 clamp(38px,5.6vw,78px)/1 var(--narrow);letter-spacing:-.015em;text-wrap:balance}
+.sub{font-size:20px;margin:10px 0 32px}
+main{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+.ask{flex:1 1 350px;max-width:100%}.time{flex:1.7 1 480px;max-width:100%}
+.card{background:var(--heat);color:var(--bg);border-radius:10px;padding:22px 24px;min-height:270px;display:flex;flex-direction:column;gap:12px}
+.card :focus-visible{outline-color:var(--bg)}
+.card .row1{display:flex;justify-content:space-between;gap:16px;font-size:16px;font-weight:600}
+.card .row1 span:last-child{flex:none;font-weight:700}
+.card h2{font:600 30px/1.14 var(--narrow);text-wrap:pretty}
+.card .ctx{margin-bottom:auto;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.card .choices{font-weight:500}
+.go{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:8px;background:var(--bg);color:var(--ink);font-weight:600;text-decoration:none;align-self:flex-start}
+.go:hover{background:#24505E}.acts{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}.copy{min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.gone{--heat:var(--soft)}
+.note{min-height:40px;padding:8px 2px;font-size:15px;color:var(--done)}
+.q{display:flex;gap:14px;align-items:center;width:100%;min-height:46px;text-align:left;border-radius:8px;padding:6px 12px;font-size:16px}
+.q:hover,.lane:hover{background:var(--up)}.q[aria-pressed=true],.lane[aria-pressed=true]{background:var(--sel);box-shadow:inset 4px 0 0 var(--ink)}
+.q .w{flex:0 0 62px;font-weight:600;color:var(--heat)}.q .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.q .c{flex:0 1 auto;max-width:36%;font-size:14px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details{margin-top:10px}summary{cursor:pointer;padding:10px 12px;font-size:15px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:14px;color:var(--mute);padding:0 12px;margin-bottom:14px}
+.key span{display:flex;gap:8px;align-items:center}.key i{width:20px;height:8px;border-radius:4px}
+.lane{display:flex;gap:4px 20px;align-items:center;width:100%;text-align:left;border-radius:8px;padding:10px 12px}
+.lane .n{flex:0 0 150px;line-height:1.25}.lane .n b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.lane small,.axis{font-size:14px;color:var(--mute)}
+.lane .s{flex:0 0 80px;text-align:right;line-height:1.25}.lane .s b{display:block;font-size:20px;font-weight:600;color:var(--heat)}
+.track{flex:1 1 200px;position:relative;height:var(--h,64px);border-right:2px solid var(--ink)}
+.track i{position:absolute;border-radius:4px;min-width:7px}
+.track .tick{top:0;bottom:0;width:1px;min-width:1px;background:#214350;border-radius:0}
+.track .past{border:1px solid var(--past)}
+.track .cut{color:var(--bg);font-style:normal;font-size:15px;line-height:22px;padding-left:4px;font-weight:700}
+.axis{display:flex;gap:20px;padding:4px 12px 0}.axis .n{flex:0 0 150px}.axis .s{flex:0 0 80px;text-align:right}
+.axis .track{height:22px;border:0}.axis .track span{position:absolute;transform:translateX(-50%)}
+#foot{margin-top:40px}
+.detail{margin-top:48px;border-top:1px solid var(--line);padding-top:32px;display:flex;flex-wrap:wrap;gap:36px 56px;align-items:flex-start}
+.detail .l{flex:1 1 420px}.detail .r{flex:999 1 600px;overflow-x:auto}
+.head{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end}.pct{font:300 92px/.8 var(--narrow);letter-spacing:-.03em}
+.head h2{font-size:24px;line-height:1.2}.mute{color:var(--mute)}.small{font-size:15px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--c,var(--done))}
+.bad{color:var(--bad);font-weight:500;margin-top:16px}
+h3{font-size:17px;margin:26px 0 6px}ul{margin:0;padding-left:20px}li{margin:6px 0}
+table{width:100%;min-width:560px;border-collapse:collapse;font-size:16px}
+th{text-align:left;font-weight:500;font-size:14px;color:var(--mute);padding:0 16px 10px 0}td{border-top:1px solid var(--line);padding:11px 16px 11px 0;vertical-align:top}
+td .p{display:flex;align-items:center;gap:10px}td .bar{flex:1;height:6px}
+.st{white-space:nowrap;font-weight:500;color:var(--c)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+code{background:var(--up);border-radius:4px;padding:1px 6px;font-size:.92em}
+@media(max-width:760px){.lane{flex-wrap:wrap}.lane .n{flex:1 1 auto}.lane .s{margin-left:auto}.lane .track,.axis .track{order:3;flex-basis:100%}.axis .n,.axis .s,.axis .track span:nth-child(even){display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><b>Burn board</b><span id="demo" hidden>Invented data</span><span id="quota"></span><span id="live" class="live">Connecting</span><button id="pause" type="button" aria-pressed="false">Pause updates</button></header>
+<div id="problems" class="alert" hidden></div>
+<h1 id="h1">Reading your sessions</h1>
+<p id="sub" class="sub">The first read can take a while with a long history.</p>
+<main id="main" hidden>
+<section class="ask" aria-label="Questions waiting for you"><div id="card"></div><p id="note" class="note"></p><div id="queue"></div></section>
+<section class="time" aria-label="Timeline"><div id="key" class="key"></div><div id="lanes"></div></section>
+</main>
+<section id="detail" class="detail" aria-label="Selected coordination" hidden></section>
+<p id="foot" class="mute small"></p>
+</div>
+<div id="say" class="sr" role="status"></div>
+<script nonce="{{nonce}}">
+const $ = (id) => document.getElementById(id);
+// Every value from a session goes through textContent, never markup.
+function h(tag, props, ...kids) {
+  const [name, ...cls] = tag.split('.');
+  const e = document.createElement(name);
+  if (cls.length) e.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'style') for (const [p, x] of Object.entries(v)) e.style.setProperty(p, x);
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(3).filter((k) => k != null && k !== false));
+  return e;
+}
+// Redraw a part only when its content changed, and keep keyboard focus.
+const drawn = {};
+function draw(id, key, make) {
+  key = JSON.stringify(key);
+  if (drawn[id] === key) return;
+  const box = $(id), f = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const name = (d) => d.querySelector('summary').dataset.k, open = [...box.querySelectorAll('details[open]')].map(name);
+  box.replaceChildren(...[make()].flat(3).filter(Boolean));
+  drawn[id] = key;
+  box.querySelectorAll('details').forEach((d) => { d.open = open.includes(name(d)); });
+  if (f) [...box.querySelectorAll('[data-k]')].find((e) => e.dataset.k === f)?.focus({ preventScroll: true });
+}
+
+const HEAT = [[0, '#8FC1CC'], [2, '#CBD0A2'], [5, '#F2CE7A'], [10, '#FFAE5C'], [20, '#FF8A5B']];
+const heat = (s) => HEAT.filter((x) => Math.max(0, s) / 3600 >= x[0]).pop()[1];
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+function dur(s, long) {
+  const m = Math.max(0, Math.floor(s / 60)), hr = Math.floor(m / 60);
+  if (m < 1) return 'now';
+  if (m < 60) return m + ' min';
+  if (hr >= 48) return Math.floor(hr / 24) + ' days';
+  return hr + ' h' + (long && m % 60 ? ' ' + (m % 60) + ' min' : '');
+}
+const clock = (t, sec) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined, hour12: false });
+const OLD = 48 * 3600;
+
+const SHOWN = 8; // questions listed before "more"
+
+// cur is a question id. shown is the question on the card: it stays there when
+// it gets answered elsewhere, until the reader moves on.
+let board = null, waiting = null, paused = false, seenAt = 0, cur = null, shown = null, sel = null, lost = false;
+const minute = () => Math.ceil(Date.now() / 30000) * 30; // rounded up: nothing is newer than now
+
+function pick(q) { cur = q ? q.id : null; shown = q || null; if (q) sel = q.coord; render(); }
+function pickLane(c) { sel = c.id; const q = board.questions.find((x) => x.coord === c.id); cur = q ? q.id : null; shown = q || null; render(); }
+async function copy(id) { try { await navigator.clipboard.writeText(id); $('note').textContent = 'Session ID copied.'; } catch { $('note').textContent = 'Could not copy. The ID is ' + id; } }
+
+function render() {
+  const now = minute(), b = board;
+  if (!b) return;
+  const qs = b.questions, fresh = qs.filter((q) => now - q.since < OLD), old = qs.filter((q) => now - q.since >= OLD);
+  const has = (id) => b.coords.some((c) => c.id === id);
+  if (!has(sel)) { shown = shown && has(shown.coord) ? shown : fresh[0] || old[0] || null; cur = shown?.id ?? null; sel = shown?.coord ?? b.coords[0]?.id ?? null; }
+  if (!shown) { shown = qs.find((x) => x.coord === sel) || null; cur = shown?.id ?? null; }
+  const live = qs.find((x) => x.id === cur);
+  if (live) shown = live;
+  const q = shown, gone = !!q && !live;
+  const name = Object.fromEntries(b.coords.map((c) => [c.id, c.title]));
+
+  $('demo').hidden = !b.demo;
+  $('quota').textContent = b.usage ? `Quota ${Math.round(b.usage.five_hour.utilization)}% of 5 h, ${Math.round(b.usage.seven_day.utilization)}% of 7 days` : '';
+  $('problems').hidden = !b.problems;
+  draw('problems', b.problems, () => (b.problems || []).map((p) => h('p', null, p)));
+  const held = new Set(qs.map((x) => x.coord)).size;
+  $('main').hidden = $('detail').hidden = !b.coords.length;
+  if (!b.coords.length) {
+    $('h1').textContent = 'No coordination found.';
+    draw('sub', ['none', b.title_prefix, b.sessions], () => [`${plural(b.sessions, 'session')} read, none with a title starting with `, h('code', null, b.title_prefix), '. Rename a session, or start the board with ', h('code', null, '--title-prefix'), '.']);
+  } else {
+    $('h1').textContent = qs.length ? `${plural(qs.length, 'question')} waiting in ${plural(held, 'coordination')}.` : b.problems ? 'No question found, but some sessions could not be read.' : 'Nothing is waiting for you.';
+    const busy = b.coords.filter((c) => c.state === 'busy').length;
+    draw('sub', [busy, b.coords.length, qs[0]?.since, now], () => [qs.length ? `Oldest waiting ${dur(now - qs[0].since, true)}. ` : '', `${busy} of ${plural(b.coords.length, 'coordination')} working now.`]);
+  }
+  document.title = (qs.length ? `(${qs.length}) ` : '') + 'Burn board';
+  const dot = isOff() ? '#7A8A8E' : qs.length ? heat(now - qs[0].since) : '#8FD9A8';
+  $('icon').href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#10262E"/><circle cx="8" cy="8" r="5" fill="${dot}"/></svg>`);
+  $('foot').textContent = `${b.shown} of ${plural(b.sessions, 'session')} on this board. To see why one is missing, run: burn board --list`;
+  if (!b.coords.length) return;
+
+  const lane = b.coords.find((c) => c.id === sel), next = fresh.find((x) => x.id !== cur) || old.find((x) => x.id !== cur);
+  const link = (href, id) => h('div.acts', null, href?.startsWith('claude://claude.ai/') ? [h('a.go', { href, 'data-k': 'go' }, 'Open session'), h('button.copy', { type: 'button', 'data-k': 'copy', onclick: () => copy(id) }, 'Copy session ID')] : h('span', null, 'Invented data: no session to open.'));
+  draw('card', [q, gone, now, name[q?.coord], !q && lane, gone && next?.id], () => !q
+    ? h('div.card.gone', null, h('div.row1', null, h('span', null, lane.title), h('span', null, 'No open question')), h('p.ctx', null, lane.recap || 'No recap yet.'), link(lane.link, lane.id))
+    : gone
+    ? h('div.card.gone', null, h('div.row1', null, h('span', null, name[q.coord] || q.title), h('span', null, 'Answered in the session')), h('h2', null, q.ask), h('p.ctx'), next ? h('button.go', { type: 'button', 'data-k': 'go', onclick: () => pick(next) }, 'Next question') : h('p', null, 'No other question is waiting.'))
+    : h('div.card', { style: { '--heat': heat(now - q.since) } },
+      h('div.row1', null, h('span', null, name[q.coord] + (q.session !== q.coord ? ': ' + q.title : '')), h('span', null, 'Waiting ' + dur(now - q.since, true))),
+      h('h2', null, q.ask), q.context && h('p.ctx', null, q.context),
+      q.choices && h('p.choices', null, 'Choices: ' + q.choices.join(', or ')),
+      link(q.link, q.session)));
+
+  const row = (x) => h('button.q', { type: 'button', 'data-k': x.id, 'aria-pressed': String(x.id === cur), onclick: () => pick(x), style: { '--heat': heat(now - x.since) } },
+    h('span.w', null, dur(now - x.since)), h('span.t', { title: x.ask }, x.ask), h('span.c', null, name[x.coord]));
+  draw('queue', [qs, cur, now, name], () => [fresh.slice(0, SHOWN).map(row), fresh.length > SHOWN && h('details', null, h('summary', { 'data-k': 'more' }, plural(fresh.length - SHOWN, 'more question')), fresh.slice(SHOWN).map(row)), old.length > 0 && h('details', null, h('summary', { 'data-k': 'old' }, plural(old.length, 'question') + ' older than 2 days, may be out of date'), old.map(row))]);
+
+  const to = now, hours = b.window / 3600, from = to - b.window, x = (t) => Math.max(0, Math.min(100, (t - from) / (to - from) * 100));
+  const step = hours <= 6 ? 1 : hours <= 24 ? 3 : hours <= 72 ? 12 : 24, ticks = [];
+  for (let d = new Date(from * 1000); d / 1000 < to; d = new Date(+d + 3600e3)) {
+    d.setMinutes(0, 0, 0); const t = d / 1000;
+    if (t > from && d.getHours() % step === 0 && x(t) < 96) ticks.push([x(t), step === 24 ? d.toLocaleDateString([], { day: 'numeric', month: 'short' }) : clock(t)]);
+  }
+  draw('key', 1, () => [['var(--ink)', 'Coordinator working'], ['var(--kid)', 'Its sessions working'], ['linear-gradient(90deg,' + HEAT.map((s) => s[1]) + ')', 'Waiting for you, hotter with time'], ['var(--past)', 'Answered']].map(([c, t], i) => h('span', null, h('i', { style: { ...(i === 3 ? { border: '1px solid ' + c } : { background: c }), width: i === 2 ? '64px' : '20px', height: i > 1 ? '14px' : '8px' } }), t)));
+  draw('lanes', [b.coords.map((c) => [c.id, c.title, c.state, c.busy, c.kids, c.answered, c.plan?.done, c.plan?.total, c.last]), qs, cur, sel, now], () => {
+    const bar = (s, y, hh, c) => h('i', { style: { left: `min(${x(s[0])}%, calc(100% - 9px))`, width: x(s[1]) - x(s[0]) + '%', top: y, height: hh, background: c } });
+    const quiet = (c) => c.state !== 'busy' && c.id !== sel && !qs.some((z) => z.coord === c.id) && !c.busy.length && !c.kids.length;
+    const draw1 = (c) => {
+      const mine = qs.filter((z) => z.coord === c.id), wait = mine.length ? now - mine[0].since : 0;
+      const grad = () => { const vis = Math.min(wait, b.window) / 3600 || 1, off = wait / 3600 - vis; return 'linear-gradient(90deg,' + HEAT.map((s) => `${s[1]} ${((s[0] - off) / vis * 100).toFixed(1)}%`).join() + ')'; };
+      const pct = c.plan?.total ? Math.round(c.plan.done / c.plan.total * 100) + '% done, ' : '';
+      const state = { busy: 'working', idle: 'idle', closed: 'closed' }[c.state];
+      return h('button.lane', { type: 'button', 'data-k': c.id, 'aria-pressed': String(c.id === sel), onclick: () => pickLane(c), style: { '--heat': mine.length ? heat(wait) : 'var(--done)' } },
+        h('span.n', null, h('b', { title: c.title }, c.title), h('small', null, pct + state)),
+        h('span.track', { 'aria-hidden': 'true' }, ticks.map((t) => h('i.tick', { style: { left: t[0] + '%' } })), c.busy.map((s) => bar(s, '4px', '10px', 'var(--ink)')), c.kids.map((s) => bar(s, '19px', '10px', 'var(--kid)')), c.answered.map((s) => { const e = bar(s, '38px', '22px', 'none'); e.className = 'past'; return e; }), mine.length > 0 && bar([mine[0].since, to], '38px', '22px', grad()), mine.length > 0 && mine[0].since < from && h('i.cut', { style: { left: 0, top: '38px' } }, '◂')),
+        h('span.s', null, h('b', null, mine.length ? dur(wait) : 'Clear'), h('small', null, mine.length ? mine.length + ' open' : c.last ? 'last ' + dur(now - c.last) : '')));
+    };
+    const hush = b.coords.filter(quiet);
+    return [b.coords.filter((c) => !quiet(c)).map(draw1), h('div.axis', { 'aria-hidden': 'true' }, h('span.n'), h('span.track', null, ticks.map((t) => h('span', { style: { left: t[0] + '%' } }, t[1]))), h('span.s', null, 'now')), hush.length > 0 && h('details', null, h('summary', { 'data-k': 'quiet' }, plural(hush.length, 'quiet coordination')), hush.map(draw1))];
+  });
+
+  const c = b.coords.find((z) => z.id === sel), p = c.plan;
+  draw('detail', [c, now], () => {
+    const S = { blocked: ['⚠ Blocked', 'var(--bad)'], running: ['● Running', 'var(--soft)'], done: ['✓ Done', 'var(--done)'], todo: ['To do', 'var(--mute)'] };
+    const pct = p?.total ? Math.round(p.done / p.total * 100) + '%' : null;
+    return [h('div.l', null,
+      h('div.head', null, pct && h('span.pct', null, pct), h('div', null, h('h2', null, c.title), h('p.mute', null, pct ? `${p.done} of ${p.total} ${p.unit || 'steps'}, reported ${dur(now - p.at)} ago` : plural(c.children, 'session') + ' started'))),
+      pct && h('div.bar', { style: { margin: '18px 0' } }, h('i', { style: { width: pct } })),
+      c.recap ? [h('p', { style: { 'margin-top': '14px' } }, c.recap), h('p.mute.small', null, 'Recap from ' + dur(now - c.recap_at) + ' ago')] : h('p.mute', { style: { 'margin-top': '14px' } }, 'No recap yet.'),
+      p?.blocker && h('p.bad', null, '⚠ ' + p.blocker),
+      p?.todos?.length > 0 && [h('h3', null, 'For you to do elsewhere'), h('ul', null, p.todos.map((t) => h('li', null, t)))],
+      h('p', { style: { 'margin-top': '18px', display: 'flex', gap: '24px' } }, c.link?.startsWith('claude://claude.ai/') && h('a', { href: c.link, 'data-k': 'coord' }, 'Open coordinator'), p?.tracker?.startsWith('https://') && h('a', { href: p.tracker, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'tracker' }, 'Open tracker'))),
+    h('div.r', null, p?.workstreams?.length ? h('table', null,
+      h('thead', null, h('tr', null, ['Workstream', 'Status', 'Progress', 'Next'].map((t, i) => h('th', { scope: 'col', style: { width: ['38%', '16%', '16%', '30%'][i] } }, t)))),
+      h('tbody', null, p.workstreams.map((w) => h('tr', { style: { '--c': S[w.status][1] } }, h('td', null, h('b', null, w.title)), h('td', null, h('span.st', null, S[w.status][0])), h('td', null, h('span.p', null, h('span.bar', null, h('i', { style: { width: (w.total ? w.done / w.total * 100 : 0) + '%' } })), h('span.small', null, w.done + '/' + w.total))), h('td', null, w.next || '')))))
+      : h('p.mute', null, 'This coordinator has not reported its workstreams. It can with ', h('code', null, 'burn emit'), '.'))];
+  });
+}
+
+const isOff = () => lost || (seenAt > 0 && Date.now() / 1000 - seenAt > 40);
+function status() {
+  const off = isOff();
+  document.body.classList.toggle('off', off);
+  document.body.classList.toggle('paused', paused && !off);
+  $('live').textContent = !seenAt ? (lost ? 'Cannot reach burn board' : 'Connecting') : off ? `Not live. Last update ${clock(seenAt, true)}, retrying` : paused ? 'Paused' + (waiting ? ', updates waiting' : '') : `Live, updated ${clock(seenAt, true)}`;
+}
+
+function show(next) {
+  const before = board;
+  if (before) {
+    const ids = new Set(before.questions.map((q) => q.id));
+    const added = next.questions.filter((q) => !ids.has(q.id));
+    if (added.length) $('say').textContent = `${plural(added.length, 'new question')}. ${added[0].ask}`;
+  }
+  board = next;
+  render();
+}
+function connect() {
+  const es = new EventSource('/events');
+  es.onmessage = (e) => {
+    const next = JSON.parse(e.data);
+    seenAt = Date.now() / 1000; lost = false;
+    status();
+    if (paused) { waiting = next; status(); } else show(next);
+  };
+  es.onerror = () => {
+    lost = true; status();
+    // The browser retries a dropped stream, but gives up for good on an error page.
+    if (es.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+  };
+}
+connect();
+$('pause').onclick = () => {
+  paused = !paused;
+  $('pause').textContent = paused ? 'Resume updates' : 'Pause updates';
+  $('pause').setAttribute('aria-pressed', String(paused));
+  if (!paused && waiting) { show(waiting); waiting = null; }
+  status();
+};
+const refresh = () => { status(); if (!paused) render(); };
+setInterval(refresh, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

@@ -28,11 +28,12 @@ burn run --goal "write tests for pkg/foo" --jobs 4 --target 80   # spend quota u
 burn run --watch --target 80                   # monitor only: notify when 5h usage hits 80%
 burn run --target 60 --weekly-target 40 --goal "..."   # stop at 60% of 5h AND 40% of 7d, whichever hits first
 burn overview                                  # summarize past sessions: cost, turns, errors, time spent
+burn board --demo --open                       # live page of coordinating sessions, with invented data
 burn connect jira --label claude-ready              # list matching Jira issues
 burn process jira --label claude-ready --dry-run   # preview one session per labelled issue
 ```
 
-`burn <command>` dispatches to a subcommand (`run`, `process`, `overview`, `connect`, `setup`); bare
+`burn <command>` dispatches to a subcommand (`run`, `process`, `overview`, `board`, `emit`, `connect`, `setup`); bare
 `burn --goal ...` / `burn --dry-run ...` (no subcommand keyword) remain aliases for `burn run ...`.
 
 Each `--goal` launch runs `--jobs` sessions to completion and stops — you start each launch.
@@ -178,6 +179,50 @@ switches to the per-work-item view of `burn process` runs. Add `--json` for scri
 `--wait-for-check` results are appended to the same store as `"kind":"check"` lines (PR URL,
 matched checks, pass/fail) but do not appear in the `overview` table today — read them directly
 from the JSONL if you need them.
+
+## `burn board`
+
+A live, read-only page for sessions that coordinate other sessions: which ones wait for your
+answer, for how long, and what each has been doing.
+
+```sh
+burn board --demo --open     # try it with invented data
+burn board --open            # your sessions, on http://127.0.0.1:7433
+burn board --list            # why a session is shown or hidden
+burn board --json            # print the board once, for scripts
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--title-prefix` | `Coord:` | A session whose title starts with this is a coordinator; the sessions it started are shown with it |
+| `--window` | `24h` | Length of the timeline, `1h` to `168h`. Open questions always show, however old |
+| `--port` | `7433` | Port on `127.0.0.1`; `0` picks a free one |
+| `--open` | `false` | Open the page in your browser |
+| `--list`, `--json`, `--demo` | `false` | See above |
+
+- **Needs the Claude desktop app on macOS.** Titles and parent links come from its session files,
+  the rest from the transcripts in `~/.claude/projects`. Archived sessions are left out.
+- **Waiting for you** means a session ended its turn on a question and you have not replied since.
+  A question older than 2 days is folded away: it may be out of date.
+- **Private.** The server listens on `127.0.0.1` only and refuses requests from other sites. The page
+  loads nothing from the internet. `burn` itself reads your quota from the usage endpoint every 5 minutes. Other programs on your machine can read it, as they can the files.
+- The first read can take several seconds with a long history. After that only new lines are read.
+
+### `burn emit`
+
+A coordinator can add its progress and workstreams to the board. Each call replaces the last one.
+
+```sh
+burn emit <<'JSON'
+{"done": 7, "total": 16, "unit": "steps",
+ "blocker": "The export test fails on the new version",
+ "todos": ["Ask the web team who owns the old domain"],
+ "workstreams": [{"title": "Client", "status": "running", "done": 3, "total": 4, "next": "Release notes"}]}
+JSON
+```
+
+`status` is `todo`, `running`, `blocked` or `done`. An optional `tracker` takes an `https://` link. The session is the one running the command; pass
+`--session local_...` from elsewhere. Plans are stored in `~/.claude/burn/board/`.
 
 ## `burn connect`
 

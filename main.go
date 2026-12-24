@@ -77,6 +77,8 @@ var commandHelp = map[string]string{
 	"run":      "launch or watch sessions against the subscription 5-hour quota",
 	"overview": "summarize past burn activity from the JSONL store",
 	"process":  "loop sessions over the work items a connected source returns",
+	"board":    "live local page of coordinating sessions and the questions they wait on",
+	"emit":     "report a coordinating session's plan to the board (JSON on stdin)",
 	"connect":  "verify/query an external data source (e.g. jira)",
 	"setup":    "check burn's configuration (claude, token, endpoint, dirs)",
 }
@@ -119,7 +121,7 @@ func resolveCommand(args []string) (name string, rest []string) {
 	switch args[0] {
 	case "-h", "--help", "help":
 		return "help", nil
-	case "run", "setup", "overview", "connect", "process":
+	case "run", "setup", "overview", "connect", "process", "board", "emit":
 		return args[0], args[1:]
 	default:
 		if strings.HasPrefix(args[0], "-") {
@@ -145,6 +147,10 @@ func dispatch(args []string) error {
 		return cmdConnect(rest)
 	case "process":
 		return cmdProcess(rest)
+	case "board":
+		return cmdBoard(rest)
+	case "emit":
+		return cmdEmit(rest)
 	default:
 		printUsage()
 		return fmt.Errorf("unknown command %q", args[0])
