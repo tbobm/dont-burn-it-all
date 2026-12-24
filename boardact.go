@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -152,9 +153,14 @@ func (r *boardReader) settle(session string, t *transcript) {
 }
 
 // demoActions lets the demo page react to clicks, in memory only.
-type demoActions struct{ gone, answered map[string]bool }
+type demoActions struct {
+	mu             sync.Mutex // held by read and by act
+	gone, answered map[string]bool
+}
 
 func (d *demoActions) read(now time.Time) Board {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	b := demoBoard(now)
 	open := b.Questions
 	b.Questions = []Question{}
@@ -174,6 +180,8 @@ func (d *demoActions) act(b Board, a action) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	switch a.Kind {
 	case "answer":
 		d.answered[q.ID] = true

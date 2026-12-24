@@ -151,6 +151,7 @@ type boardReader struct {
 	sessions    map[string]cachedSession
 	transcripts map[string]*transcript
 	members     map[string][]string // coordinator id to transcript ids
+	files       map[string][]string // transcript id to its copies
 }
 
 func newBoardReader(home, prefix string, window time.Duration) *boardReader {
@@ -181,6 +182,12 @@ func (r *boardReader) read(now time.Time) Board {
 		b.Problems = append(b.Problems, err.Error())
 	}
 	r.members = map[string][]string{}
+	r.files = map[string][]string{}
+	paths, _ := filepath.Glob(filepath.Join(r.claudeDir, "projects", "*", "*.jsonl"))
+	for _, p := range paths {
+		cli := strings.TrimSuffix(filepath.Base(p), ".jsonl")
+		r.files[cli] = append(r.files[cli], p)
+	}
 	roots, kids := r.families(all)
 	r.warm(roots, kids)
 	for _, root := range roots {
@@ -472,7 +479,7 @@ var errNoTranscript = errors.New("no transcript yet")
 
 func (r *boardReader) transcript(cli string) (*transcript, error) {
 	t := r.transcripts[cli]
-	if t == nil {
+	if t == nil || (len(r.files[cli]) > 1 && newest(r.files[cli]) != t.path) {
 		var err error
 		if t, err = r.openTranscript(cli); err != nil {
 			return nil, err
@@ -487,14 +494,27 @@ func (r *boardReader) transcript(cli string) (*transcript, error) {
 }
 
 func (r *boardReader) openTranscript(cli string) (*transcript, error) {
-	if cli == "" || cli != filepath.Base(cli) {
+	path := newest(r.files[cli])
+	if path == "" {
 		return nil, errNoTranscript
 	}
-	paths, _ := filepath.Glob(filepath.Join(r.claudeDir, "projects", "*", cli+".jsonl"))
-	if len(paths) == 0 {
-		return nil, errNoTranscript
+	return &transcript{path: path}, nil
+}
+
+// newest picks the copy in use: a session that changes folder goes on in a new
+// file and leaves the old one behind.
+func newest(paths []string) (best string) {
+	var top os.FileInfo
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if top == nil || fi.ModTime().After(top.ModTime()) || (fi.ModTime().Equal(top.ModTime()) && fi.Size() > top.Size()) {
+			best, top = p, fi
+		}
 	}
-	return &transcript{path: paths[0]}, nil
+	return best
 }
 
 // update reads the complete lines added since the last call.
@@ -584,15 +604,17 @@ func (t *transcript) apply(line []byte) {
 		}
 		return
 	}
+	image := false
 	for _, b := range blocks {
 		if b.Type == "text" {
 			text += b.Text
 		}
+		image = image || b.Type == "image"
 		if b.Type == "tool_result" && t.open != nil && t.open.tool == "AskUserQuestion" && b.ToolUseID == t.open.id {
 			t.close(at)
 		}
 	}
-	if e.Meta || e.Summary || strings.TrimSpace(text) == "" {
+	if e.Meta || e.Summary || (strings.TrimSpace(text) == "" && !image) {
 		return
 	}
 	// Terminal sessions do not tag who wrote a message; injected ones start

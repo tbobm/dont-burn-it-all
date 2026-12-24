@@ -176,6 +176,21 @@ func TestBoardActions(t *testing.T) {
 	}
 }
 
+func TestDemoClicksWhilePolling(t *testing.T) {
+	d := &demoActions{gone: map[string]bool{}, answered: map[string]bool{}}
+	b, done := d.read(time.Now()), make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			d.read(time.Now())
+		}
+	}()
+	for range 200 {
+		d.act(b, action{Kind: "discard", Question: "q1"})
+	}
+	<-done
+}
+
 func TestSettle(t *testing.T) {
 	r := &boardReader{inboxDir: t.TempDir()}
 	tr := applied(wrapUp(1, askLayout), wrapUp(5, askLayout))

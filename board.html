@@ -157,7 +157,8 @@ const drafts = {}, sent = {}; // by question id
 let pending = null; // the answer that can still be undone
 function say(text, bad, label, fn) {
   $('note').className = 'note' + (bad ? ' err' : '');
-  $('note').replaceChildren(text, ...(label ? [' ', h('button', { type: 'button', onclick: fn }, label)] : []));
+  const buttons = [label && [label, fn], pending && ['Undo answer', undo]].filter(Boolean); // an answer stays undoable whatever else is said
+  $('note').replaceChildren(text, ...buttons.flatMap(([t, f]) => [' ', h('button', { type: 'button', onclick: f }, t)]));
 }
 async function act(body) {
   try {
@@ -173,9 +174,10 @@ function answer(q, text) {
   if (pending) flush();
   pending = { q, text, timer: setTimeout(flush, UNDO * 1000) };
   sent[q.id] = text;
-  say(`Sending “${text.length > 60 ? text.slice(0, 60) + '…' : text}” in ${UNDO} seconds.`, false, 'Undo', () => { clearTimeout(pending.timer); pending = null; delete sent[q.id]; say('Not sent.'); render(); });
+  say(`Sending “${text.length > 60 ? text.slice(0, 60) + '…' : text}” in ${UNDO} seconds.`);
   render();
 }
+function undo() { clearTimeout(pending.timer); delete sent[pending.q.id]; pending = null; say('Not sent.'); render(); }
 async function flush() {
   const { q, text, timer } = pending;
   clearTimeout(timer); pending = null;
@@ -196,7 +198,8 @@ async function openSession(e, session) { e.preventDefault(); const [ok, note] = 
 async function command(kind, c) { say(kind === 'resync' ? 'Reading again.' : 'Asking the session.'); const [ok, note] = await act({ kind, coord: c.id }); say(note, !ok); }
 
 let pressed = false; // a redraw between press and release would swallow the click
-for (const [t, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(t, () => { pressed = v; }, true);
+addEventListener('pointerdown', (e) => { pressed = e.button === 0 && !e.ctrlKey; });
+for (const t of ['pointerup', 'pointercancel', 'dragend', 'contextmenu', 'blur']) addEventListener(t, () => { pressed = false; });
 
 function render() {
   const now = minute(), b = board;

@@ -48,6 +48,7 @@ func TestOpenQuestion(t *testing.T) {
 		{"asked", []string{wrapUp(1, "Ship it?")}, "Ship it?"},
 		{"answered by a person", []string{wrapUp(1, "Ship it?"), userSays(2, "human", "yes")}, ""},
 		{"answered in a terminal session", []string{wrapUp(1, "Ship it?"), userSays(2, "", "yes")}, ""},
+		{"answered with only a picture", []string{wrapUp(1, "Ship it?"), fmt.Sprintf(`{"type":"user","timestamp":%q,"origin":{"kind":"human"},"message":{"content":[{"type":"image"}]}}`, stamp(2))}, ""},
 		{"a notification is not an answer", []string{wrapUp(1, "Ship it?"), userSays(2, "task-notification", "done")}, "Ship it?"},
 		{"an injected message is not an answer", []string{wrapUp(1, "Ship it?"), userSays(2, "", "<note>x</note>")}, "Ship it?"},
 		{"a later recap without a question closes it", []string{wrapUp(1, "Ship it?"), wrapUp(2, "")}, ""},
@@ -141,6 +142,32 @@ func TestBoardReadsFamily(t *testing.T) {
 		f.Close()
 		if got, want := len(r.read(t0.Add(11*time.Minute)).Questions), 2-i; got != want {
 			t.Errorf("after part %d: %d questions, want %d", i+1, got, want)
+		}
+	}
+}
+
+func TestBoardFollowsMovedTranscript(t *testing.T) {
+	home := boardHome(t)
+	r := newBoardReader(home, "Coord:", 24*time.Hour)
+	if n := len(r.read(t0.Add(10 * time.Minute)).Questions); n != 2 {
+		t.Fatalf("%d questions, want 2", n)
+	}
+	// The session goes on in another folder, listed after the first one.
+	old := filepath.Join(home, ".claude/projects/demo/cli-kid.jsonl")
+	moved := filepath.Join(home, ".claude/projects/later/cli-kid.jsonl")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(moved, []byte(wrapUp(4, "Drop the old format?")+"\n"+userSays(6, "human", "yes")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]*boardReader{"running": r, "started later": newBoardReader(home, "Coord:", 24*time.Hour)} {
+		if n := len(r.read(t0.Add(11 * time.Minute)).Questions); n != 1 {
+			t.Errorf("%s: %d questions, want 1", name, n)
 		}
 	}
 }
