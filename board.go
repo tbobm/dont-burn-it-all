@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
@@ -32,8 +33,8 @@ const (
 	boardUsagePoll = 5 * time.Minute  // well above minPollInterval: other burns may be polling
 )
 
-// cmdBoard implements `burn board`: a live, read-only page over local session
-// files. It never writes to a session.
+// cmdBoard implements `burn board`: a live page over local session files. It
+// reaches a session only through the inbox, when that session is waiting.
 func cmdBoard(args []string) error {
 	fs := flag.NewFlagSet("board", flag.ExitOnError)
 	port := fs.Int("port", 7433, "port to listen on (127.0.0.1 only); 0 picks a free one")
@@ -60,9 +61,10 @@ func cmdBoard(args []string) error {
 	if *list {
 		return listSessions(os.Stdout, reader)
 	}
-	read := reader.read
+	read, act := reader.read, reader.act
 	if *demo {
-		read = demoBoard
+		d := &demoActions{gone: map[string]bool{}, answered: map[string]bool{}}
+		read, act = d.read, d.act
 	}
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -75,11 +77,15 @@ func cmdBoard(args []string) error {
 		return fmt.Errorf("cannot listen on port %d: %w\nIf a board is already running, open http://127.0.0.1:%d. Otherwise pass --port 0", *port, err, *port)
 	}
 	addr := ln.Addr().String()
-	url := "http://" + addr
+	token, err := boardToken(filepath.Join(home, ".claude", "burn", "board-token"))
+	if err != nil {
+		return err
+	}
+	url := "http://" + addr + "/#" + token // a fragment never reaches a server or a log
 	fmt.Println(url)
 	fmt.Fprintln(os.Stderr, "burn: reading sessions, the page fills in when done. Ctrl-C stops the board.")
 
-	s := &boardServer{addr: addr, subs: map[chan []byte]bool{}}
+	s := &boardServer{addr: addr, token: token, act: act, kick: make(chan struct{}, 1), subs: map[chan []byte]bool{}}
 	if !*demo {
 		go s.pollUsage()
 	}
@@ -99,9 +105,12 @@ func cmdBoard(args []string) error {
 
 // boardServer keeps the latest board and pushes it to open pages.
 type boardServer struct {
-	addr string
+	addr, token string
+	act         func(Board, action) (string, error)
+	kick        chan struct{} // read again now
 
 	mu     sync.Mutex
+	board  *Board
 	latest []byte
 	usage  *Usage
 	subs   map[chan []byte]bool
@@ -110,7 +119,7 @@ type boardServer struct {
 func (s *boardServer) poll(read func(time.Time) Board) {
 	var last []byte
 	var sent time.Time
-	for ; ; time.Sleep(boardPoll) {
+	for ; ; s.pause() {
 		b := read(time.Now())
 		if last == nil {
 			fmt.Fprintf(os.Stderr, "burn: %d coordination(s), %d open question(s), from %d of %d sessions ('burn board --list' says why)\n", len(b.Coords), len(b.Questions), b.Shown, b.Sessions)
@@ -130,6 +139,13 @@ func (s *boardServer) poll(read func(time.Time) Board) {
 	}
 }
 
+func (s *boardServer) pause() {
+	select {
+	case <-s.kick:
+	case <-time.After(boardPoll):
+	}
+}
+
 func (s *boardServer) publish(b Board) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,7 +156,7 @@ func (s *boardServer) publish(b Board) {
 	if err != nil {
 		return
 	}
-	s.latest = data
+	s.board, s.latest = &b, data
 	for c := range s.subs {
 		select {
 		case <-c: // drop an update the page has not taken yet
@@ -188,8 +204,12 @@ func (s *boardServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	if r.URL.Path == "/action" && r.Method == http.MethodPost {
+		s.action(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
-		http.Error(w, "the board is read-only", http.StatusMethodNotAllowed)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	switch r.URL.Path {
@@ -215,6 +235,57 @@ func (s *boardServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// action runs one click. The token proves the page was opened from the link
+// this user's burn printed: other accounts and containers can reach the port.
+func (s *boardServer) action(w http.ResponseWriter, r *http.Request) {
+	if s.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Burn-Token")), []byte(s.token)) != 1 {
+		http.Error(w, "open the link that burn board printed to act from here", http.StatusUnauthorized)
+		return
+	}
+	var a action
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil {
+		http.Error(w, "unreadable request", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	b := s.board
+	s.mu.Unlock()
+	if b == nil {
+		http.Error(w, "still reading sessions", http.StatusServiceUnavailable)
+		return
+	}
+	note, err := s.act(*b, a)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, note)
+}
+
+// boardToken returns the token kept in path, creating it on first use. It
+// stays the same across restarts, so an open page and a bookmark keep working.
+func boardToken(path string) (string, error) {
+	if data, err := os.ReadFile(path); err == nil && len(data) == 32 {
+		return string(data), nil
+	} else if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	raw := make([]byte, 16)
+	rand.Read(raw)
+	token := hex.EncodeToString(raw)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	return token, os.WriteFile(path, []byte(token), 0o600)
 }
 
 func (s *boardServer) stream(w http.ResponseWriter, r *http.Request) {
@@ -300,27 +371,7 @@ func emitPlan(in io.Reader, session, dir string, now time.Time) error {
 		return err
 	}
 	p.At = now.Unix()
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// Write then rename, so the board never reads half a plan.
-	tmp, err := os.CreateTemp(dir, ".plan-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, session+".json"))
+	return writeJSON(filepath.Join(dir, session+".json"), p, os.Rename)
 }
 
 // --- demo ---
@@ -346,12 +397,13 @@ func demoBoard(now time.Time) Board {
 	search.Busy, search.Kids, search.Answered = []Span{span(520, 470), span(360, 340)}, []Span{span(460, 370)}, []Span{}
 	tests := coord("tests", "Test suite speed-up", "closed", "The suite runs in 4 minutes instead of 11.", 900, 0)
 	tests.Busy, tests.Kids, tests.Answered = []Span{span(1000, 900)}, []Span{}, []Span{}
+	docs.Listening, search.Listening = true, true
 	return Board{Now: n, Window: 24 * 3600, Prefix: "Coord:", Sessions: 23, Shown: 11, Demo: true,
 		Coords: []Coord{docs, search, lib, tests},
 		Questions: []Question{
-			{ID: "q1", Coord: "docs", Session: "docs", Title: "Docs site move", Ask: "Drop the two old addresses instead of redirecting them?", Context: "They had 3 visits last month.", Choices: []string{"Drop them", "Redirect them"}, Since: ago(1510)},
-			{ID: "q2", Coord: "search", Session: "search", Title: "Search page redesign", Ask: "Which layout goes to the usability test?", Context: "Three layouts are ready to compare.", Choices: []string{"Filters on the left", "Filters on top"}, Since: ago(340)},
-			{ID: "q3", Coord: "library", Session: "client", Title: "Upgrade the client", Ask: "Keep reading the old file format for one more release?", Context: "Both formats pass the tests.", Choices: []string{"Keep it", "Remove it now"}, Since: ago(12)},
+			{ID: "q1", Coord: "docs", Session: "docs", Title: "Docs site move", Ask: "Drop the two old addresses instead of redirecting them?", Context: "They had 3 visits last month.", Choices: []string{"Drop them", "Redirect them"}, Answerable: true, Since: ago(1510)},
+			{ID: "q2", Coord: "search", Session: "search", Title: "Search page redesign", Ask: "Which layout goes to the usability test?", Context: "Three layouts are ready to compare.", Choices: []string{"Filters on the left", "Filters on top"}, Answerable: true, Since: ago(340)},
+			{ID: "q3", Coord: "library", Session: "client", Title: "Upgrade the client", Ask: "Keep reading the old file format for one more release?", Context: "Both formats pass the tests.", Choices: []string{"Keep it", "Remove it now"}, Why: "This session is not listening for the board, so answer it there.", Since: ago(12)},
 		},
 		Usage: &Usage{FiveHour: Window{Utilization: 42}, SevenDay: Window{Utilization: 31}},
 	}

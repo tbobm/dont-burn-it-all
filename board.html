@@ -34,9 +34,11 @@ main{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
 .card .ctx{margin-bottom:auto;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
 .card .choices{font-weight:500}
 .go{display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:8px;background:var(--bg);color:var(--ink);font-weight:600;text-decoration:none;align-self:flex-start}
-.go:hover{background:#24505E}.acts{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}.copy{min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.go:hover{background:#24505E}.acts{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}.go.alt{background:none;color:inherit;border:2px solid currentColor}.card .go.alt:hover{background:#10262e1f}.go:disabled{opacity:.5;cursor:default}
+.reply{display:flex;gap:8px}.reply input{flex:1;min-height:46px;padding:0 14px;border:2px solid var(--bg);border-radius:8px;background:#ffffff59;color:var(--bg);font:inherit}.reply input::placeholder{color:var(--bg);opacity:.75}.copy{min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
 .gone{--heat:var(--soft)}
-.note{min-height:40px;padding:8px 2px;font-size:15px;color:var(--done)}
+.note{min-height:44px;padding:10px 2px;font-size:15px;color:var(--done)}.note.err{color:var(--bad)}.note button,.row2 button{font-weight:600;text-decoration:underline;text-underline-offset:4px;color:var(--ink);min-height:32px}
+.row2{display:flex;gap:14px;align-items:center;padding:6px 12px;font-size:16px}.row2 span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .q{display:flex;gap:14px;align-items:center;width:100%;min-height:46px;text-align:left;border-radius:8px;padding:6px 12px;font-size:16px}
 .q:hover,.lane:hover{background:var(--up)}.q[aria-pressed=true],.lane[aria-pressed=true]{background:var(--sel);box-shadow:inset 4px 0 0 var(--ink)}
 .q .w{flex:0 0 62px;font-weight:600;color:var(--heat)}.q .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -79,7 +81,7 @@ code{background:var(--up);border-radius:4px;padding:1px 6px;font-size:.92em}
 <h1 id="h1">Reading your sessions</h1>
 <p id="sub" class="sub">The first read can take a while with a long history.</p>
 <main id="main" hidden>
-<section class="ask" aria-label="Questions waiting for you"><div id="card"></div><p id="note" class="note"></p><div id="queue"></div></section>
+<section class="ask" aria-label="Questions waiting for you"><div id="card"></div><p id="note" class="note" role="status"></p><div id="queue"></div></section>
 <section class="time" aria-label="Timeline"><div id="key" class="key"></div><div id="lanes"></div></section>
 </main>
 <section id="detail" class="detail" aria-label="Selected coordination" hidden></section>
@@ -107,12 +109,13 @@ const drawn = {};
 function draw(id, key, make) {
   key = JSON.stringify(key);
   if (drawn[id] === key) return;
-  const box = $(id), f = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const box = $(id), a = document.activeElement, f = box.contains(a) ? a.dataset.k : null, caret = f && a.tagName === 'INPUT' ? [a.selectionStart, a.selectionEnd] : null;
   const name = (d) => d.querySelector('summary').dataset.k, open = [...box.querySelectorAll('details[open]')].map(name);
   box.replaceChildren(...[make()].flat(3).filter(Boolean));
   drawn[id] = key;
   box.querySelectorAll('details').forEach((d) => { d.open = open.includes(name(d)); });
-  if (f) [...box.querySelectorAll('[data-k]')].find((e) => e.dataset.k === f)?.focus({ preventScroll: true });
+  const back = f && [...box.querySelectorAll('[data-k]')].find((e) => e.dataset.k === f);
+  if (back) { back.focus({ preventScroll: true }); if (caret) back.setSelectionRange(...caret); }
 }
 
 const HEAT = [[0, '#8FC1CC'], [2, '#CBD0A2'], [5, '#F2CE7A'], [10, '#FFAE5C'], [20, '#FF8A5B']];
@@ -137,7 +140,59 @@ const minute = () => Math.ceil(Date.now() / 30000) * 30; // rounded up: nothing 
 
 function pick(q) { cur = q ? q.id : null; shown = q || null; if (q) sel = q.coord; render(); }
 function pickLane(c) { sel = c.id; const q = board.questions.find((x) => x.coord === c.id); cur = q ? q.id : null; shown = q || null; render(); }
-async function copy(id) { try { await navigator.clipboard.writeText(id); $('note').textContent = 'Session ID copied.'; } catch { $('note').textContent = 'Could not copy. The ID is ' + id; } }
+async function copy(id) { try { await navigator.clipboard.writeText(id); say('Session ID copied.'); } catch { say('Could not copy. The ID is ' + id, true); } }
+
+// Acting needs the token from the link burn board printed. It arrives after
+// the #, is kept for this address, and leaves the address bar.
+let token = '';
+function readToken() {
+  if (/^#[0-9a-f]{32}$/.test(location.hash)) { localStorage.setItem('burn-token', location.hash.slice(1)); history.replaceState(null, '', location.pathname); }
+  token = localStorage.getItem('burn-token') || '';
+}
+readToken();
+addEventListener('hashchange', () => { readToken(); render(); }); // the link pasted into an open tab
+
+const UNDO = 5; // seconds before an answer leaves
+const drafts = {}, sent = {}; // by question id
+let pending = null; // the answer that can still be undone
+function say(text, bad, label, fn) {
+  $('note').className = 'note' + (bad ? ' err' : '');
+  $('note').replaceChildren(text, ...(label ? [' ', h('button', { type: 'button', onclick: fn }, label)] : []));
+}
+async function act(body) {
+  try {
+    const r = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Burn-Token': token }, body: JSON.stringify(body) });
+    const text = (await r.text()).trim();
+    if (r.status === 401) { token = ''; localStorage.removeItem('burn-token'); render(); }
+    return [r.ok, text];
+  } catch { return [false, 'Burn board did not reply, so nothing was sent.']; }
+}
+function answer(q, text) {
+  text = text.trim();
+  if (!text) return;
+  if (pending) flush();
+  pending = { q, text, timer: setTimeout(flush, UNDO * 1000) };
+  sent[q.id] = text;
+  say(`Sending “${text.length > 60 ? text.slice(0, 60) + '…' : text}” in ${UNDO} seconds.`, false, 'Undo', () => { clearTimeout(pending.timer); pending = null; delete sent[q.id]; say('Not sent.'); render(); });
+  render();
+}
+async function flush() {
+  const { q, text, timer } = pending;
+  clearTimeout(timer); pending = null;
+  say('Sending.');
+  const [ok, note] = await act({ kind: 'answer', question: q.id, text });
+  if (ok) delete drafts[q.id]; else { delete sent[q.id]; drafts[q.id] = text; }
+  if (!pending) say(note, !ok);
+  render();
+}
+async function discard(q) {
+  const [ok, note] = await act({ kind: 'discard', question: q.id });
+  if (!ok) return say(note, true);
+  if (cur === q.id) pick(board.questions.find((x) => x.id !== q.id && x.coord === q.coord) || board.questions.find((x) => x.id !== q.id));
+  say(note, false, 'Undo', () => restore(q));
+}
+async function restore(q) { const [ok, note] = await act({ kind: 'restore', question: q.id }); say(note, !ok); }
+async function command(kind, c) { say(kind === 'resync' ? 'Reading again.' : 'Asking the session.'); const [ok, note] = await act({ kind, coord: c.id }); say(note, !ok); }
 
 function render() {
   const now = minute(), b = board;
@@ -168,24 +223,28 @@ function render() {
   document.title = (qs.length ? `(${qs.length}) ` : '') + 'Burn board';
   const dot = isOff() ? '#7A8A8E' : qs.length ? heat(now - qs[0].since) : '#8FD9A8';
   $('icon').href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#10262E"/><circle cx="8" cy="8" r="5" fill="${dot}"/></svg>`);
-  $('foot').textContent = `${b.shown} of ${plural(b.sessions, 'session')} on this board. To see why one is missing, run: burn board --list`;
+  $('foot').textContent = `${b.shown} of ${plural(b.sessions, 'session')} on this board. To see why one is missing, run: burn board --list${token ? '' : '. To answer from here, open the link burn board printed.'}`;
   if (!b.coords.length) return;
 
   const lane = b.coords.find((c) => c.id === sel), next = fresh.find((x) => x.id !== cur) || old.find((x) => x.id !== cur);
-  const link = (href, id) => h('div.acts', null, href?.startsWith('claude://claude.ai/') ? [h('a.go', { href, 'data-k': 'go' }, 'Open session'), h('button.copy', { type: 'button', 'data-k': 'copy', onclick: () => copy(id) }, 'Copy session ID')] : h('span', null, 'Invented data: no session to open.'));
-  draw('card', [q, gone, now, name[q?.coord], !q && lane, gone && next?.id], () => !q
+  const link = (href, id, plain, extra) => h('div.acts', null, href?.startsWith('claude://claude.ai/') ? [h(plain ? 'a.copy' : 'a.go', { href, 'data-k': 'go' }, 'Open session'), h('button.copy', { type: 'button', 'data-k': 'copy', onclick: () => copy(id) }, 'Copy session ID')] : h('span', null, 'Invented data: no session to open.'), extra);
+  const drop = q && token && h('button.copy', { type: 'button', 'data-k': 'discard', title: 'Hide it here. The session is not told.', onclick: () => discard(q) }, 'Discard');
+  const reply = () => [h('div.acts', null, (q.choices || []).map((t, i) => h(i ? 'button.go.alt' : 'button.go', { type: 'button', 'data-k': 'c' + i, onclick: () => answer(q, t) }, t))),
+    h('form.reply', { onsubmit: (e) => { e.preventDefault(); answer(q, e.target.elements[0].value); } }, h('input', { type: 'text', 'data-k': 'reply', maxlength: 2000, autocomplete: 'off', 'aria-label': 'Your own answer', placeholder: 'Or type an answer', value: drafts[q.id] || '', oninput: (e) => { drafts[q.id] = e.target.value; } }), h('button.go.alt', { type: 'submit', 'data-k': 'send' }, 'Send'))];
+  const mine = q && sent[q.id], leaving = pending?.q.id === q?.id, can = q?.answerable && token;
+  draw('card', [q, gone, now, name[q?.coord], !q && lane, (gone || mine) && next?.id, mine, mine && leaving, token], () => !q
     ? h('div.card.gone', null, h('div.row1', null, h('span', null, lane.title), h('span', null, 'No open question')), h('p.ctx', null, lane.recap || 'No recap yet.'), link(lane.link, lane.id))
-    : gone
-    ? h('div.card.gone', null, h('div.row1', null, h('span', null, name[q.coord] || q.title), h('span', null, 'Answered in the session')), h('h2', null, q.ask), h('p.ctx'), next ? h('button.go', { type: 'button', 'data-k': 'go', onclick: () => pick(next) }, 'Next question') : h('p', null, 'No other question is waiting.'))
+    : gone || mine
+    ? h('div.card.gone', null, h('div.row1', null, h('span', null, name[q.coord] || q.title), h('span', null, mine ? (leaving ? 'Not sent yet' : 'Answered here') : 'Answered in the session')), h('h2', null, q.ask), h('p.ctx', null, mine && 'Your answer: ' + mine), next ? h('button.go', { type: 'button', 'data-k': 'go', onclick: () => pick(next) }, 'Next question') : h('p', null, 'No other question is waiting.'))
     : h('div.card', { style: { '--heat': heat(now - q.since) } },
       h('div.row1', null, h('span', null, name[q.coord] + (q.session !== q.coord ? ': ' + q.title : '')), h('span', null, 'Waiting ' + dur(now - q.since, true))),
       h('h2', null, q.ask), q.context && h('p.ctx', null, q.context),
-      q.choices && h('p.choices', null, 'Choices: ' + q.choices.join(', or ')),
-      link(q.link, q.session)));
+      can ? reply() : [q.choices && h('p.choices', null, 'Choices: ' + q.choices.join(', or ')), token && q.why && h('p.small', null, q.why)],
+      link(q.link, q.session, can, drop)));
 
   const row = (x) => h('button.q', { type: 'button', 'data-k': x.id, 'aria-pressed': String(x.id === cur), onclick: () => pick(x), style: { '--heat': heat(now - x.since) } },
     h('span.w', null, dur(now - x.since)), h('span.t', { title: x.ask }, x.ask), h('span.c', null, name[x.coord]));
-  draw('queue', [qs, cur, now, name], () => [fresh.slice(0, SHOWN).map(row), fresh.length > SHOWN && h('details', null, h('summary', { 'data-k': 'more' }, plural(fresh.length - SHOWN, 'more question')), fresh.slice(SHOWN).map(row)), old.length > 0 && h('details', null, h('summary', { 'data-k': 'old' }, plural(old.length, 'question') + ' older than 2 days, may be out of date'), old.map(row))]);
+  draw('queue', [qs, cur, now, name, b.discarded, token], () => [fresh.slice(0, SHOWN).map(row), fresh.length > SHOWN && h('details', null, h('summary', { 'data-k': 'more' }, plural(fresh.length - SHOWN, 'more question')), fresh.slice(SHOWN).map(row)), old.length > 0 && h('details', null, h('summary', { 'data-k': 'old' }, plural(old.length, 'question') + ' older than 2 days, may be out of date'), old.map(row)), token && b.discarded?.length > 0 && h('details', null, h('summary', { 'data-k': 'dropped' }, plural(b.discarded.length, 'discarded question')), b.discarded.map((x) => h('div.row2', null, h('span', { title: x.ask }, x.ask), h('button', { type: 'button', 'data-k': 'r' + x.id, onclick: () => restore(x) }, 'Restore'))))]);
 
   const to = now, hours = b.window / 3600, from = to - b.window, x = (t) => Math.max(0, Math.min(100, (t - from) / (to - from) * 100));
   const step = hours <= 6 ? 1 : hours <= 24 ? 3 : hours <= 72 ? 12 : 24, ticks = [];
@@ -212,7 +271,7 @@ function render() {
   });
 
   const c = b.coords.find((z) => z.id === sel), p = c.plan;
-  draw('detail', [c, now], () => {
+  draw('detail', [c, now, token], () => {
     const S = { blocked: ['⚠ Blocked', 'var(--bad)'], running: ['● Running', 'var(--soft)'], done: ['✓ Done', 'var(--done)'], todo: ['To do', 'var(--mute)'] };
     const pct = p?.total ? Math.round(p.done / p.total * 100) + '%' : null;
     return [h('div.l', null,
@@ -221,7 +280,9 @@ function render() {
       c.recap ? [h('p', { style: { 'margin-top': '14px' } }, c.recap), h('p.mute.small', null, 'Recap from ' + dur(now - c.recap_at) + ' ago')] : h('p.mute', { style: { 'margin-top': '14px' } }, 'No recap yet.'),
       p?.blocker && h('p.bad', null, '⚠ ' + p.blocker),
       p?.todos?.length > 0 && [h('h3', null, 'For you to do elsewhere'), h('ul', null, p.todos.map((t) => h('li', null, t)))],
-      h('p', { style: { 'margin-top': '18px', display: 'flex', gap: '24px' } }, c.link?.startsWith('claude://claude.ai/') && h('a', { href: c.link, 'data-k': 'coord' }, 'Open coordinator'), p?.tracker?.startsWith('https://') && h('a', { href: p.tracker, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'tracker' }, 'Open tracker'))),
+      h('p.acts', { style: { 'margin-top': '18px' } }, c.link?.startsWith('claude://claude.ai/') && h('a', { href: c.link, 'data-k': 'coord' }, 'Open coordinator'), p?.tracker?.startsWith('https://') && h('a', { href: p.tracker, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'tracker' }, 'Open tracker')),
+      token && h('div.acts', { style: { 'margin-top': '14px' } }, h('button.go.alt', { type: 'button', 'data-k': 'resync', onclick: () => command('resync', c) }, 'Resync'), h('button.go.alt', { type: 'button', 'data-k': 'refresh', disabled: c.listening ? null : 'disabled', onclick: () => command('tracker', c) }, 'Refresh tracker')),
+      token && h('p.mute.small', { style: { 'margin-top': '8px' } }, c.listening ? 'Both start a turn in the session.' : 'The session is not listening, so Resync only reads its files again.')),
     h('div.r', null, p?.workstreams?.length ? h('table', null,
       h('thead', null, h('tr', null, ['Workstream', 'Status', 'Progress', 'Next'].map((t, i) => h('th', { scope: 'col', style: { width: ['38%', '16%', '16%', '30%'][i] } }, t)))),
       h('tbody', null, p.workstreams.map((w) => h('tr', { style: { '--c': S[w.status][1] } }, h('td', null, h('b', null, w.title)), h('td', null, h('span.st', null, S[w.status][0])), h('td', null, h('span.p', null, h('span.bar', null, h('i', { style: { width: (w.total ? w.done / w.total * 100 : 0) + '%' } })), h('span.small', null, w.done + '/' + w.total))), h('td', null, w.next || '')))))

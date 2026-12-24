@@ -30,6 +30,9 @@ type Question struct {
 	Context string   `json:"context,omitempty"`
 	Choices []string `json:"choices,omitempty"`
 	Since   int64    `json:"since"`
+
+	Answerable bool   `json:"answerable"`    // from the board
+	Why        string `json:"why,omitempty"` // when it is not
 }
 
 // Coord is one coordination: a session whose title matches, plus every session
@@ -47,6 +50,8 @@ type Coord struct {
 	Kids     []Span `json:"kids"`
 	Answered []Span `json:"answered"`
 	Plan     *Plan  `json:"plan,omitempty"`
+
+	Listening bool `json:"listening"` // takes messages from the board
 }
 
 // Board is everything the page shows.
@@ -56,6 +61,7 @@ type Board struct {
 	Prefix    string     `json:"title_prefix"`
 	Coords    []Coord    `json:"coords"`
 	Questions []Question `json:"questions"`
+	Discarded []Question `json:"discarded,omitempty"` // still open, hidden by the reader
 	Usage     *Usage     `json:"usage,omitempty"`
 	Sessions  int        `json:"sessions"` // session files read
 	Shown     int        `json:"shown"`    // of those, on the board
@@ -137,11 +143,14 @@ type boardReader struct {
 	appDir    string // <app dir>/*/*/local_*.json
 	claudeDir string // ~/.claude
 	planDir   string
+	inboxDir  string
 	prefix    string
 	window    time.Duration
 
+	mu          sync.Mutex // held by read and by act
 	sessions    map[string]cachedSession
 	transcripts map[string]*transcript
+	members     map[string][]string // coordinator id to transcript ids
 }
 
 func newBoardReader(home, prefix string, window time.Duration) *boardReader {
@@ -150,6 +159,7 @@ func newBoardReader(home, prefix string, window time.Duration) *boardReader {
 		appDir:      filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		claudeDir:   claude,
 		planDir:     filepath.Join(claude, "burn", "board"),
+		inboxDir:    filepath.Join(claude, "burn", "inbox"),
 		prefix:      prefix,
 		window:      window,
 		sessions:    map[string]cachedSession{},
@@ -158,23 +168,32 @@ func newBoardReader(home, prefix string, window time.Duration) *boardReader {
 }
 
 func (r *boardReader) read(now time.Time) Board {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	b := Board{Now: now.Unix(), Window: int64(r.window.Seconds()), Prefix: r.prefix, Coords: []Coord{}, Questions: []Question{}}
 	all := r.loadSessions(&b)
 	b.Sessions = len(all)
 	status := r.loadStatus()
 	from := now.Add(-r.window).Unix()
 
+	gone, err := r.discarded()
+	if err != nil {
+		b.Problems = append(b.Problems, err.Error())
+	}
+	r.members = map[string][]string{}
 	roots, kids := r.families(all)
 	r.warm(roots, kids)
 	for _, root := range roots {
 		c := Coord{ID: root.ID, Title: cleanTitle(root.Title, r.prefix), Link: sessionLink(root.ID), State: "closed", Busy: []Span{}, Kids: []Span{}, Answered: []Span{}}
 		if s, ok := status[root.ID]; ok {
 			c.State = s
+			c.Listening = listener(r.inboxDir, root.ID) != nil
 		}
 		var kidSpans, answered []Span
 		members := family(root, kids)
 		b.Shown += len(members)
 		for _, s := range members {
+			r.members[root.ID] = append(r.members[root.ID], s.CLI)
 			t, err := r.transcript(s.CLI)
 			if errors.Is(err, errNoTranscript) && s.ID != root.ID {
 				continue // a child that has not started has nothing to show
@@ -189,12 +208,19 @@ func (r *boardReader) read(now time.Time) Board {
 			} else {
 				kidSpans = append(kidSpans, clip(t.active, from)...)
 			}
+			r.settle(s.ID, t)
 			answered = append(answered, clip(t.answered, from)...)
 			if q := t.open; q != nil {
-				b.Questions = append(b.Questions, Question{
-					ID: s.ID + ":" + q.id, Coord: root.ID, Session: s.ID, Title: s.Title, Link: sessionLink(s.ID),
+				open := Question{
+					ID: fmt.Sprintf("%s:%d", s.ID, q.since), Coord: root.ID, Session: s.ID, Title: s.Title, Link: sessionLink(s.ID),
 					Ask: q.ask, Context: q.context, Choices: q.choices, Since: q.since,
-				})
+				}
+				if _, ok := gone[open.ID]; ok {
+					b.Discarded = append(b.Discarded, open)
+					continue
+				}
+				r.mark(&open, status[s.ID])
+				b.Questions = append(b.Questions, open)
 			}
 		}
 		c.Children = len(members) - 1
@@ -298,7 +324,7 @@ func (r *boardReader) explain() (rows [][2]string, problems []string) {
 }
 
 func cleanTitle(title, prefix string) string {
-	if t := strings.TrimSpace(title[min(len(prefix), len(title)):]); t != "" {
+	if t := strings.TrimLeft(title[min(len(prefix), len(title)):], " :-"); t != "" {
 		return t
 	}
 	return title
@@ -390,7 +416,8 @@ const activityGap = 5 * 60
 type openAsk struct {
 	id, tool, ask, context string
 	choices                []string
-	since                  int64
+	since                  int64 // first asked
+	asked                  int64 // last asked
 }
 
 // transcript is the running state of one session's JSONL file.
@@ -637,6 +664,7 @@ func (t *transcript) ask(q *openAsk, at int64) {
 	} else {
 		t.close(at)
 	}
+	q.asked = at
 	t.open = q
 }
 

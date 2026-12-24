@@ -33,7 +33,7 @@ burn connect jira --label claude-ready              # list matching Jira issues
 burn process jira --label claude-ready --dry-run   # preview one session per labelled issue
 ```
 
-`burn <command>` dispatches to a subcommand (`run`, `process`, `overview`, `board`, `emit`, `connect`, `setup`); bare
+`burn <command>` dispatches to a subcommand (`run`, `process`, `overview`, `board`, `inbox`, `emit`, `connect`, `setup`); bare
 `burn --goal ...` / `burn --dry-run ...` (no subcommand keyword) remain aliases for `burn run ...`.
 
 Each `--goal` launch runs `--jobs` sessions to completion and stops — you start each launch.
@@ -182,7 +182,7 @@ from the JSONL if you need them.
 
 ## `burn board`
 
-A live, read-only page for sessions that coordinate other sessions: which ones wait for your
+A live page for sessions that coordinate other sessions: which ones wait for your
 answer, for how long, and what each has been doing.
 
 ```sh
@@ -204,9 +204,36 @@ burn board --json            # print the board once, for scripts
   the rest from the transcripts in `~/.claude/projects`. Archived sessions are left out.
 - **Waiting for you** means a session ended its turn on a question and you have not replied since.
   A question older than 2 days is folded away: it may be out of date.
-- **Private.** The server listens on `127.0.0.1` only and refuses requests from other sites. The page
+- **Private.** The server listens on `127.0.0.1` only and refuses requests from other sites. Acting also
+  needs the token in the link that `burn board` prints; without it the page is read-only. The page
   loads nothing from the internet. `burn` itself reads your quota from the usage endpoint every 5 minutes. Other programs on your machine can read it, as they can the files.
 - The first read can take several seconds with a long history. After that only new lines are read.
+
+What you can do from the page:
+
+| Action | Effect |
+|---|---|
+| Answer | Sends a choice or your own text to a session that listens for that question. You have 5 seconds to undo |
+| Discard | Hides a question on the board only. You can restore it |
+| Resync | Reads a coordination's files again and, if its session listens, asks it to report its state |
+| Refresh tracker | Asks a listening session to update its tracker |
+
+### `burn inbox wait`
+
+A session listens by running this in the background just before it ends its turn. A click ends the
+command, and a finished background command starts the session's next turn.
+
+```sh
+burn inbox wait                                      # Resync and Refresh tracker only
+burn inbox wait --ask "Which layout do we keep?"     # and answers to exactly this question
+```
+
+- **Board answers are preferences, not approvals.** Claude Code tells the session that a background
+  command is not user input, so a session may still ask you to confirm. Questions that mention
+  merging, deploying, running, sending, reviewing, access, deletion or production are refused: answer those in the session.
+- Start one only if none is running or the question changed: the older one ends when a newer one takes over.
+- After a Resync or Refresh tracker, a session with an open question must ask it again word for word and
+  listen again, or the board shows the question as closed.
 
 ### `burn emit`
 
