@@ -192,11 +192,15 @@ async function discard(q) {
   say(note, false, 'Undo', () => restore(q));
 }
 async function restore(q) { const [ok, note] = await act({ kind: 'restore', question: q.id }); say(note, !ok); }
+async function openSession(e, session) { e.preventDefault(); const [ok, note] = await act({ kind: 'open', session }); say(note, !ok); }
 async function command(kind, c) { say(kind === 'resync' ? 'Reading again.' : 'Asking the session.'); const [ok, note] = await act({ kind, coord: c.id }); say(note, !ok); }
+
+let pressed = false; // a redraw between press and release would swallow the click
+for (const [t, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(t, () => { pressed = v; }, true);
 
 function render() {
   const now = minute(), b = board;
-  if (!b) return;
+  if (!b || pressed) return;
   const qs = b.questions, fresh = qs.filter((q) => now - q.since < OLD), old = qs.filter((q) => now - q.since >= OLD);
   const has = (id) => b.coords.some((c) => c.id === id);
   if (!has(sel)) { shown = shown && has(shown.coord) ? shown : fresh[0] || old[0] || null; cur = shown?.id ?? null; sel = shown?.coord ?? b.coords[0]?.id ?? null; }
@@ -227,7 +231,7 @@ function render() {
   if (!b.coords.length) return;
 
   const lane = b.coords.find((c) => c.id === sel), next = fresh.find((x) => x.id !== cur) || old.find((x) => x.id !== cur);
-  const link = (href, id, plain, extra) => h('div.acts', null, href?.startsWith('claude://claude.ai/') ? [h(plain ? 'a.copy' : 'a.go', { href, 'data-k': 'go' }, 'Open session'), h('button.copy', { type: 'button', 'data-k': 'copy', onclick: () => copy(id) }, 'Copy session ID')] : h('span', null, 'Invented data: no session to open.'), extra);
+  const link = (href, id, plain, extra) => h('div.acts', null, href?.startsWith('claude://claude.ai/') ? [h(plain ? 'a.copy' : 'a.go', { href, 'data-k': 'go', onclick: (e) => openSession(e, id) }, 'Open session'), h('button.copy', { type: 'button', 'data-k': 'copy', onclick: () => copy(id) }, 'Copy session ID')] : h('span', null, 'Invented data: no session to open.'), extra);
   const drop = q && token && h('button.copy', { type: 'button', 'data-k': 'discard', title: 'Hide it here. The session is not told.', onclick: () => discard(q) }, 'Discard');
   const reply = () => [h('div.acts', null, (q.choices || []).map((t, i) => h(i ? 'button.go.alt' : 'button.go', { type: 'button', 'data-k': 'c' + i, onclick: () => answer(q, t) }, t))),
     h('form.reply', { onsubmit: (e) => { e.preventDefault(); answer(q, e.target.elements[0].value); } }, h('input', { type: 'text', 'data-k': 'reply', maxlength: 2000, autocomplete: 'off', 'aria-label': 'Your own answer', placeholder: 'Or type an answer', value: drafts[q.id] || '', oninput: (e) => { drafts[q.id] = e.target.value; } }), h('button.go.alt', { type: 'submit', 'data-k': 'send' }, 'Send'))];
@@ -280,7 +284,7 @@ function render() {
       c.recap ? [h('p', { style: { 'margin-top': '14px' } }, c.recap), h('p.mute.small', null, 'Recap from ' + dur(now - c.recap_at) + ' ago')] : h('p.mute', { style: { 'margin-top': '14px' } }, 'No recap yet.'),
       p?.blocker && h('p.bad', null, '⚠ ' + p.blocker),
       p?.todos?.length > 0 && [h('h3', null, 'For you to do elsewhere'), h('ul', null, p.todos.map((t) => h('li', null, t)))],
-      h('p.acts', { style: { 'margin-top': '18px' } }, c.link?.startsWith('claude://claude.ai/') && h('a', { href: c.link, 'data-k': 'coord' }, 'Open coordinator'), p?.tracker?.startsWith('https://') && h('a', { href: p.tracker, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'tracker' }, 'Open tracker')),
+      h('p.acts', { style: { 'margin-top': '18px' } }, c.link?.startsWith('claude://claude.ai/') && h('a', { href: c.link, 'data-k': 'coord', onclick: (e) => openSession(e, c.id) }, 'Open coordinator'), p?.tracker?.startsWith('https://') && h('a', { href: p.tracker, target: '_blank', rel: 'noopener noreferrer', 'data-k': 'tracker' }, 'Open tracker')),
       token && h('div.acts', { style: { 'margin-top': '14px' } }, h('button.go.alt', { type: 'button', 'data-k': 'resync', onclick: () => command('resync', c) }, 'Resync'), h('button.go.alt', { type: 'button', 'data-k': 'refresh', disabled: c.listening ? null : 'disabled', onclick: () => command('tracker', c) }, 'Refresh tracker')),
       token && h('p.mute.small', { style: { 'margin-top': '8px' } }, c.listening ? 'Both start a turn in the session.' : 'The session is not listening, so Resync only reads its files again.')),
     h('div.r', null, p?.workstreams?.length ? h('table', null,

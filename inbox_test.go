@@ -223,13 +223,16 @@ func TestActionNeedsToken(t *testing.T) {
 		token, origin, body string
 		want                int
 	}{
-		"ok":            {token, "http://127.0.0.1:7433", `{"kind":"discard","question":"q1"}`, 200},
-		"no token":      {"", "http://127.0.0.1:7433", `{"kind":"discard","question":"q1"}`, 401},
-		"wrong token":   {strings.Repeat("0", 32), "", `{"kind":"discard","question":"q1"}`, 401},
-		"other origin":  {token, "https://evil.example", `{"kind":"discard","question":"q1"}`, 403},
-		"unknown field": {token, "", `{"kind":"discard","path":"x"}`, 400},
-		"unknown kind":  {token, "", `{"kind":"run"}`, 409},
-		"not listening": {token, "", `{"kind":"answer","question":"q3","text":"x"}`, 409},
+		"ok":                     {token, "http://127.0.0.1:7433", `{"kind":"discard","question":"q1"}`, 200},
+		"no token":               {"", "http://127.0.0.1:7433", `{"kind":"discard","question":"q1"}`, 401},
+		"open, no token":         {"", "http://127.0.0.1:7433", `{"kind":"open","session":"` + b.Coords[0].ID + `"}`, 200},
+		"open, other site":       {"", "https://evil.example", `{"kind":"open","session":"` + b.Coords[0].ID + `"}`, 403},
+		"open, not on the board": {"", "", `{"kind":"open","session":"-a Calculator"}`, 409},
+		"wrong token":            {strings.Repeat("0", 32), "", `{"kind":"discard","question":"q1"}`, 401},
+		"other origin":           {token, "https://evil.example", `{"kind":"discard","question":"q1"}`, 403},
+		"unknown field":          {token, "", `{"kind":"discard","path":"x"}`, 400},
+		"unknown kind":           {token, "", `{"kind":"run"}`, 409},
+		"not listening":          {token, "", `{"kind":"answer","question":"q3","text":"x"}`, 409},
 	} {
 		r := httptest.NewRequest("POST", "/action", strings.NewReader(c.body))
 		r.Host = "127.0.0.1:7433"

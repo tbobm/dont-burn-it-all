@@ -11,9 +11,10 @@ import (
 
 // action is a click on the board.
 type action struct {
-	Kind     string `json:"kind"` // answer, discard, restore, resync or tracker
+	Kind     string `json:"kind"` // answer, discard, restore, resync, tracker or open
 	Question string `json:"question,omitempty"`
 	Coord    string `json:"coord,omitempty"`
+	Session  string `json:"session,omitempty"`
 	Text     string `json:"text,omitempty"`
 }
 
@@ -50,6 +51,18 @@ func (a action) find(b Board) (q Question, c Coord, err error) {
 			}
 		}
 		return q, c, errors.New("this coordination is no longer on the board")
+	case "open":
+		for _, c := range b.Coords {
+			if c.ID == a.Session {
+				return q, c, nil
+			}
+		}
+		for _, q := range b.Questions {
+			if q.Session == a.Session {
+				return q, c, nil
+			}
+		}
+		return q, c, errors.New("this session is no longer on the board")
 	}
 	return q, c, fmt.Errorf("unknown action %q", a.Kind)
 }
@@ -62,6 +75,13 @@ func (r *boardReader) act(b Board, a action) (string, error) {
 	}
 	now := time.Now().Unix()
 	switch a.Kind {
+	case "open":
+		// The board opens it, because some browsers drop claude:// links
+		// without a word.
+		if err := openCmd(sessionLink(a.Session)).Run(); err != nil {
+			return "", fmt.Errorf("could not open the session: %w", err)
+		}
+		return "Opened in the Claude app.", nil
 	case "answer":
 		m := message{Kind: "answer", Ask: q.Ask, Text: strings.TrimSpace(a.Text), At: now}
 		return "Sent. The session has your answer.", deliver(r.inboxDir, q.Session, m, inboxTimeout)

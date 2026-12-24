@@ -205,7 +205,7 @@ burn board --json            # print the board once, for scripts
 - **Waiting for you** means a session ended its turn on a question and you have not replied since.
   A question older than 2 days is folded away: it may be out of date.
 - **Private.** The server listens on `127.0.0.1` only and refuses requests from other sites. Acting also
-  needs the token in the link that `burn board` prints; without it the page is read-only. The page
+  needs the token in the link that `burn board` prints; without it the page is read-only, except for **Open session**. The page
   loads nothing from the internet. `burn` itself reads your quota from the usage endpoint every 5 minutes. Other programs on your machine can read it, as they can the files.
 - The first read can take several seconds with a long history. After that only new lines are read.
 
@@ -213,6 +213,7 @@ What you can do from the page:
 
 | Action | Effect |
 |---|---|
+| Open session | Shows it in the Claude app. The board opens it, so this works from any browser |
 | Answer | Sends a choice or your own text to a session that listens for that question. You have 5 seconds to undo |
 | Discard | Hides a question on the board only. You can restore it |
 | Resync | Reads a coordination's files again and, if its session listens, asks it to report its state |

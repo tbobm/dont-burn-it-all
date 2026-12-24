@@ -91,16 +91,20 @@ func cmdBoard(args []string) error {
 	}
 	go s.poll(read)
 	if *open {
-		opener := "xdg-open"
-		if runtime.GOOS == "darwin" {
-			opener = "open"
-		}
-		if err := exec.Command(opener, url).Start(); err != nil {
+		if err := openCmd(url).Start(); err != nil {
 			fmt.Fprintln(os.Stderr, "burn: could not open a browser: "+err.Error())
 		}
 	}
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second}
 	return srv.Serve(ln)
+}
+
+// openCmd hands a link to the desktop, which picks the app for it.
+func openCmd(link string) *exec.Cmd {
+	if runtime.GOOS == "darwin" {
+		return exec.Command("open", link)
+	}
+	return exec.Command("xdg-open", link)
 }
 
 // boardServer keeps the latest board and pushes it to open pages.
@@ -239,16 +243,17 @@ func (s *boardServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // action runs one click. The token proves the page was opened from the link
 // this user's burn printed: other accounts and containers can reach the port.
+// Opening a session needs none: it changes nothing and says nothing back.
 func (s *boardServer) action(w http.ResponseWriter, r *http.Request) {
-	if s.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Burn-Token")), []byte(s.token)) != 1 {
-		http.Error(w, "open the link that burn board printed to act from here", http.StatusUnauthorized)
-		return
-	}
 	var a action
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&a); err != nil {
 		http.Error(w, "unreadable request", http.StatusBadRequest)
+		return
+	}
+	if a.Kind != "open" && (s.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Burn-Token")), []byte(s.token)) != 1) {
+		http.Error(w, "open the link that burn board printed to act from here", http.StatusUnauthorized)
 		return
 	}
 	s.mu.Lock()
