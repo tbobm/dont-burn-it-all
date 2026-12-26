@@ -35,6 +35,20 @@ type claudeResult struct {
 	Result       string  `json:"result"` // the session's final reply
 }
 
+// limitText matches how Claude Code reports an exhausted plan limit.
+var limitText = regexp.MustCompile(`(?i)hit your (?:[\w-]+ ){0,3}limit|\b(?:usage|session|hour|weekly) limit reached`)
+
+// hitLimit reports whether the session ended on the plan limit. A session that
+// merely wrote about limits does not count: it must have failed, or have said
+// nothing else and left no SUMMARY line.
+func hitLimit(res claudeResult, failed bool) bool {
+	if !limitText.MatchString(res.Result) {
+		return false
+	}
+	_, finished := replyLine(res.Result, "SUMMARY:")
+	return failed || (!finished && len(res.Result) < 200)
+}
+
 // replyLines returns what follows label (e.g. "SKIPPED:") on each line of the
 // session's reply that starts with it. Markdown around the label (bullets,
 // numbering, quotes, headings, emphasis) is ignored, because sessions add it.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -641,5 +642,62 @@ func TestProcessItemsFinishedWorkIsNotASkip(t *testing.T) {
 	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "A"}}, 0, "")
 	if err != nil || len(d.Items) != 1 || d.Items[0].Outcome != "ok" {
 		t.Fatalf("got %+v, err %v", d.Items, err)
+	}
+}
+
+func TestProcessItemsStopsOnPlanLimit(t *testing.T) {
+	pc, uc, store := fakeClaude(t, `echo '{"is_error":true,"result":"You'"'"'ve hit your session limit"}'`+"\n")
+	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "A"}, {Key: "B"}}, 0, "")
+	if err != nil || len(d.Items) != 1 || !strings.Contains(d.StopReason, "hit your session limit") {
+		t.Fatalf("got %+v, stop %q, err %v", d.Items, d.StopReason, err)
+	}
+	records, _ := loadRecords(pc.Run.Store)
+	if processedKeys(records, "jira")["A"] {
+		t.Fatal("an item cut off by the limit must be retried")
+	}
+}
+
+func TestHitLimit(t *testing.T) {
+	for _, c := range []struct {
+		text   string
+		failed bool
+		want   bool
+	}{
+		{"You've hit your session limit", true, true},
+		{"You've hit your weekly limit", false, true},
+		{"Claude usage limit reached", true, true},
+		{"SUMMARY: fixed the 'usage limit reached' banner", false, false},
+		{"Ran out of turns", true, false},
+	} {
+		if got := hitLimit(claudeResult{Result: c.text}, c.failed); got != c.want {
+			t.Errorf("%q failed=%v: got %v", c.text, c.failed, got)
+		}
+	}
+}
+
+func TestStopAfterRepeatedUsageFailures(t *testing.T) {
+	if r := (stopState{UsageFailures: maxUsageFailures - 1}).reason(); r != "" {
+		t.Fatalf("got %q", r)
+	}
+	if r := (stopState{UsageFailures: maxUsageFailures}).reason(); !strings.Contains(r, "unreadable") {
+		t.Fatalf("got %q", r)
+	}
+}
+
+func TestCheckExtraUsage(t *testing.T) {
+	parse := func(s string) (u Usage) {
+		if err := json.Unmarshal([]byte(s), &u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	on := parse(`{"extra_usage":{"is_enabled":true,"monthly_limit":null}}`)
+	if checkExtraUsage(on, false) == nil || checkExtraUsage(on, true) != nil {
+		t.Fatal("extra usage must be refused unless allowed")
+	}
+	for _, s := range []string{`{}`, `{"extra_usage":null}`, `{"extra_usage":{"is_enabled":false}}`} {
+		if err := checkExtraUsage(parse(s), false); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
 	}
 }

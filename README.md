@@ -55,6 +55,7 @@ Pick a `--target` above your current usage, or the launch refuses by design.
 | `--max-usd-guard` | `0` (off) | Abort if reported cost exceeds this $ |
 | `--dangerously-skip-permissions` | `false` | Run sessions unattended (opt-in) |
 | `--foreground` | `false` | Run one real interactive `claude` session attached to this terminal instead of headless — see below |
+| `--allow-extra-usage` | `false` | Run even though paid extra usage is on for the account |
 | `--i-know-this-bills-api` | `false` | Override the billing-risk env refusal |
 | `--dry-run` | `false` | Print state, spawn nothing |
 | `--sandbox` | `false` | Opt-in extra: run sessions in a local [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) (Docker) instead of on the host |
@@ -167,6 +168,8 @@ never force-push, comment instead of guessing on an underspecified item.
 
 Plus the whole `burn run` flag set. Every threshold is re-checked **before each item**, not only
 at launch, and the stop reason lands in the digest — so "why only 3 of 6" always has an answer.
+A run also stops when a session reports the plan limit (that item is retried next time), or when
+usage cannot be read 3 times in a row.
 
 A real run requires `--dangerously-skip-permissions`: a headless session that hits a permission
 prompt hangs forever, so `burn process` refuses rather than stalling at 2am. Pair it with
@@ -290,7 +293,9 @@ non-zero when someone else already has it.
 `burn` only spends **subscription** quota, never pay-per-token API. It refuses to run when a
 billing-risk env var (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, Bedrock/Vertex) is set, scrubs
 them from every session, and runs a one-time preflight that proves a probe actually moves your
-5-hour usage before launching real work. Sessions are interactive unless you pass
+5-hour usage before launching real work. It also refuses to start while paid extra usage is on for
+the account: targets are only checked between sessions, so one could run past 100% into billing.
+`--allow-extra-usage` overrides that. Sessions are interactive unless you pass
 `--dangerously-skip-permissions` — only do that with a throwaway `--workdir`.
 
 ## Sandboxed write sessions (`--sandbox`)
