@@ -449,13 +449,17 @@ func watch(cfg Config, uc *UsageClient, store *Store) error {
 	}
 }
 
+// desktopAlerts is off under `go test`, so a test message never looks like a
+// real quota alert.
+var desktopAlerts = true
+
 // notify emits a terminal bell, a best-effort macOS notification, and, when
 // BURN_NOTIFY_CMD is set, runs it via `sh -c` with the message in BURN_MSG so
 // the alert can be forwarded anywhere (webhook, Slack, another agent's inbox).
 func notify(msg string) {
 	fmt.Print("\a")
 	fmt.Println("NOTICE: " + msg)
-	if _, err := exec.LookPath("osascript"); err == nil {
+	if _, err := exec.LookPath("osascript"); err == nil && desktopAlerts {
 		exec.Command("osascript", "-e", fmt.Sprintf("display notification %q with title \"dont-burn-it-all\"", msg)).Run()
 	}
 	runHook("BURN_NOTIFY_CMD", msg, nil)

@@ -438,6 +438,11 @@ func TestCredsBlobParse(t *testing.T) {
 	}
 }
 
+func TestMain(m *testing.M) {
+	desktopAlerts = false
+	os.Exit(m.Run())
+}
+
 // BURN_NOTIFY_CMD must run with the alert message exposed in $BURN_MSG so it can
 // be forwarded to a webhook, Slack, or another agent's inbox.
 func TestNotifyCmdReceivesMessage(t *testing.T) {
