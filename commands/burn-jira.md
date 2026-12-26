@@ -25,7 +25,8 @@ Notes:
   `--mode implement` needs `--repo` and opens draft PRs. `--mode auto` picks per ticket.
 - A real run requires `--dangerously-skip-permissions`; `burn process` refuses without it,
   because a headless session that hits a permission prompt hangs forever. Pair it with
-  `--sandbox --repo <path>` to keep writes out of the user's checkout.
+  `--sandbox --repo <path>` to keep it off the rest of the machine; the
+  repo itself is mounted read-write, so use a clone the user is not working in.
 - Bounds worth setting every time: `--target`, `--weekly-target`, `--max-items`, `--max-errors`,
   `--max-runtime`. The kill switch is `--stop-file` (default `~/.claude/burn/STOP`) — `touch` it
   to stop the loop before the next ticket.

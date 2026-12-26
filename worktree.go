@@ -20,16 +20,19 @@ func git(dir string, args ...string) (string, error) {
 
 // addWorktree checks out a fresh worktree of repo under parent for one item, so
 // an unattended session never works in the user's own checkout. It starts from
-// the remote's default branch when there is one, else from the repo's HEAD.
+// the remote's default branch, or from the repo's HEAD when it has no remote.
 func addWorktree(repo, parent, key string) (dir, base string, err error) {
 	ref := "HEAD"
 	if _, err := git(repo, "remote", "get-url", "origin"); err == nil {
 		if _, err := git(repo, "fetch", "--quiet", "origin"); err != nil {
 			return "", "", err
 		}
-		if _, err := git(repo, "rev-parse", "--verify", "--quiet", "origin/HEAD"); err == nil {
-			ref = "origin/HEAD"
+		// Falling back to HEAD here would put the user's own unpushed commits
+		// into the pull request.
+		if _, err := git(repo, "rev-parse", "--verify", "--quiet", "origin/HEAD"); err != nil {
+			return "", "", fmt.Errorf("origin's default branch is unknown; run: git -C %s remote set-head origin -a", repo)
 		}
+		ref = "origin/HEAD"
 	}
 	if base, err = git(repo, "rev-parse", ref); err != nil {
 		return "", "", err
@@ -40,22 +43,29 @@ func addWorktree(repo, parent, key string) (dir, base string, err error) {
 }
 
 // removeWorktree deletes a finished item's worktree unless that would lose
-// work: uncommitted files (git itself refuses) or commits on no branch. It
-// reports why the worktree was kept, or nil once it is gone.
+// work: uncommitted files (git itself refuses), commits on no branch, or another
+// worktree inside it. Gitignored files go with it. It reports why the worktree
+// was kept, or nil once it is gone.
 func removeWorktree(repo, dir, base string) error {
-	head, err := git(dir, "rev-parse", "HEAD")
+	loose, err := git(dir, "rev-list", "--max-count=1", "HEAD", "^"+base, "--not", "--branches", "--remotes")
 	if err != nil {
 		return err
 	}
-	if head != base {
-		on, err := git(dir, "branch", "--all", "--contains", head, "--format=%(refname)")
-		if err != nil {
-			return err
-		}
-		if !strings.Contains(on, "refs/") {
-			return fmt.Errorf("it has commits on no branch")
-		}
+	if loose != "" {
+		return fmt.Errorf("it has commits on no branch")
 	}
-	_, err = git(repo, "worktree", "remove", dir)
+	top, err := git(dir, "rev-parse", "--show-toplevel") // symlinks resolved, as in the list
+	if err != nil {
+		return err
+	}
+	all, err := git(repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if strings.Contains(all, "worktree "+top+"/") {
+		return fmt.Errorf("it has another worktree inside it")
+	}
+	// The user's config may hide untracked files, which git would then delete.
+	_, err = git(repo, "-c", "status.showUntrackedFiles=normal", "worktree", "remove", dir)
 	return err
 }

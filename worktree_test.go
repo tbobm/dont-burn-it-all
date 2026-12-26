@@ -80,6 +80,55 @@ func TestWorktreeLifecycle(t *testing.T) {
 	}
 }
 
+// Each case is work that a plain check misses and a removal would destroy.
+func TestRemoveWorktreeKeepsHiddenWork(t *testing.T) {
+	repo, parent := testRepo(t), t.TempDir()
+	write := func(path string) {
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, work := range map[string]func(dir string){
+		"commit made after detaching from a branch": func(dir string) {
+			mustGit(t, dir, "switch", "--quiet", "-c", "claude/detached")
+			mustGit(t, dir, "commit", "--quiet", "--allow-empty", "-m", "a")
+			mustGit(t, dir, "checkout", "--quiet", "--detach", "claude/detached")
+			mustGit(t, dir, "commit", "--quiet", "--allow-empty", "-m", "b")
+		},
+		"untracked file hidden by the user's config": func(dir string) {
+			mustGit(t, repo, "config", "status.showUntrackedFiles", "no")
+			write(filepath.Join(dir, "new"))
+		},
+		"nested worktree under an ignored path": func(dir string) {
+			if err := os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("nested/\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			mustGit(t, dir, "worktree", "add", "--quiet", "--detach", filepath.Join(dir, "nested", "wt"))
+			write(filepath.Join(dir, "nested", "wt", "new"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, base, err := addWorktree(repo, parent, "DEMO-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			work(dir)
+			if err := removeWorktree(repo, dir, base); err == nil || !fileExists(dir) {
+				t.Fatal("the worktree was removed and the work lost")
+			}
+		})
+	}
+}
+
+func TestAddWorktreeNeedsTheRemoteDefaultBranch(t *testing.T) {
+	repo := testRepo(t)
+	mustGit(t, repo, "config", "remote.origin.followRemoteHEAD", "never")
+	mustGit(t, repo, "remote", "set-head", "origin", "--delete")
+	if _, _, err := addWorktree(repo, t.TempDir(), "DEMO-1"); err == nil || !strings.Contains(err.Error(), "set-head") {
+		t.Fatalf("starting from the user's own HEAD would leak their commits: %v", err)
+	}
+}
+
 func TestImplementRunsInAWorktree(t *testing.T) {
 	repo := testRepo(t)
 	// The fake session reports its directory and whether the prompt names it.
@@ -104,5 +153,16 @@ echo "{\"result\":\"GUESS: $(pwd -P) $in\"}"`+"\n")
 	}
 	if left, _ := os.ReadDir(worktrees); len(left) != 0 {
 		t.Fatalf("worktree left behind: %v", left)
+	}
+}
+
+func TestKeptWorktreeIsInTheDigest(t *testing.T) {
+	repo := testRepo(t)
+	pc, uc, store := fakeClaude(t, "touch unsaved\necho '{\"result\":\"SUMMARY: x\"}'\n")
+	pc.Mode, pc.Run.Repo, pc.Run.Workdir = modeImplement, repo, repo
+	t.Setenv("HOME", t.TempDir())
+	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "DEMO-1"}}, 0, "")
+	if err != nil || !strings.Contains(formatDigest(d), "- DEMO-1: unsaved work kept in ") {
+		t.Fatalf("got %+v, %v", d.Items, err)
 	}
 }

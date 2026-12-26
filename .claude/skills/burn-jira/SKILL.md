@@ -86,8 +86,9 @@ deliberately and tell the user what each one means:
 - `--dangerously-skip-permissions` — **required** for a real run. A headless session that hits a
   permission prompt hangs forever, so `burn process` refuses to start without it.
 
-For `implement`, prefer `--sandbox --repo ~/code/myrepo`: writes happen in a Docker sandbox
-instead of the user's checkout. It needs `docker` + `osb` + the image (`just build-sandbox-image`)
+For `implement`, prefer `--sandbox --repo ~/code/myrepo`: the session runs in a Docker sandbox
+that can only write to that repo. It is mounted read-write, so point `--repo` at a clone the user
+is not working in. It needs `docker` + `osb` + the image (`just build-sandbox-image`)
 and supports one job at a time. Without `--sandbox`, each item runs in its own git worktree, so
 the user's checkout is left alone, but the session still has the user's full access to the
 machine — say that out loud before running it.

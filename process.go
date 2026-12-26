@@ -522,6 +522,7 @@ type itemOutcome struct {
 	CostUSD    float64
 	Foreground bool
 	Question   string   // why the session skipped the item
+	Kept       string   // worktree with unsaved work
 	Guesses    []string // claims the session could not confirm
 }
 
@@ -586,6 +587,9 @@ func formatDigest(d runDigest) string {
 	for _, it := range d.Items {
 		if it.Question != "" {
 			fmt.Fprintf(&waiting, "- %s: %s\n", it.Key, it.Question)
+		}
+		if it.Kept != "" {
+			fmt.Fprintf(&waiting, "- %s: unsaved work kept in %s\n", it.Key, firstLine(it.Kept))
 		}
 		for _, g := range it.Guesses {
 			if g == "" || strings.EqualFold(strings.Trim(g, "."), "none") {
@@ -678,8 +682,9 @@ func processDryRun(pc processConfig, uc *UsageClient, query string, picked []Wor
 }
 
 // runItem runs one item's session. Host-mode implement work gets a worktree of
-// its own; a sandbox already isolates the repo, and enrich never touches it.
-func runItem(pc processConfig, token string, it WorkItem, mode, goal, tmplText string) (claudeResult, error) {
+// its own. A sandbox mounts --repo itself, because a worktree's .git points
+// outside the mount, and enrich never touches the repo.
+func runItem(pc processConfig, token string, it WorkItem, mode, goal, tmplText string) (res claudeResult, err error) {
 	if mode != modeImplement || pc.Run.Sandbox || pc.Run.Repo == "" {
 		return runClaude(pc.Run, token, goal)
 	}
@@ -695,7 +700,8 @@ func runItem(pc processConfig, token string, it WorkItem, mode, goal, tmplText s
 	}
 	defer func() {
 		if err := removeWorktree(repo, dir, base); err != nil {
-			fmt.Printf("kept worktree %s: %v\n", dir, err)
+			res.Kept = fmt.Sprintf("%s: %v", dir, err)
+			fmt.Println("kept worktree " + res.Kept)
 		}
 	}()
 	pc.Run.Repo, pc.Run.Workdir = dir, dir
@@ -859,6 +865,7 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 				CostUSD:    res.TotalCostUSD,
 				Foreground: itemCfg.Foreground,
 				Question:   skipReason,
+				Kept:       res.Kept,
 				Guesses:    replyLines(res.Result, "GUESS:"),
 			})
 			mu.Unlock()
