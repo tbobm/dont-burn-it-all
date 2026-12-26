@@ -29,6 +29,31 @@ type Window struct {
 type Usage struct {
 	FiveHour Window `json:"five_hour"`
 	SevenDay Window `json:"seven_day"`
+	// ExtraUsage is paid usage past the plan's limits; nil when not reported.
+	ExtraUsage *struct {
+		IsEnabled *bool `json:"is_enabled"`
+	} `json:"extra_usage"`
+}
+
+// extraUsageStatus describes ExtraUsage for the dry-run previews.
+func (u Usage) extraUsageStatus() string {
+	switch {
+	case u.ExtraUsage == nil || u.ExtraUsage.IsEnabled == nil:
+		return "not reported"
+	case *u.ExtraUsage.IsEnabled:
+		return "ON  <-- a session that passes 100% is billed; needs --allow-extra-usage"
+	}
+	return "off"
+}
+
+// checkExtraUsage refuses to start while paid extra usage is on. Targets are
+// only checked between sessions, so one that starts just under a target can run
+// past 100% and into billing.
+func checkExtraUsage(u Usage, allow bool) error {
+	if allow || u.ExtraUsage == nil || u.ExtraUsage.IsEnabled == nil || !*u.ExtraUsage.IsEnabled {
+		return nil
+	}
+	return fmt.Errorf("paid extra usage is on for this account, so a session that runs past the limit would be billed — turn it off in Claude's usage settings, or pass --allow-extra-usage")
 }
 
 // UsageClient reads the usage endpoint, caching results for minPollInterval so

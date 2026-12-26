@@ -35,6 +35,23 @@ type claudeResult struct {
 	Result       string  `json:"result"` // the session's final reply
 }
 
+// limitText matches how Claude Code words an exhausted plan limit, such as
+// "You've hit your session limit", "Claude usage limit reached" and "You're out
+// of extra usage". Context and API rate limits are not plan limits.
+var limitText = regexp.MustCompile(`(?im)you.ve (?:hit|reached) your [^.\n]*limit|^(?:claude|usage|session|weekly|\d+-hour) [^.\n]{0,20}limit reached|\bout of (?:extra )?usage\b`)
+
+// hitLimit reports whether the session ended on the plan limit. A session that
+// merely wrote about limits does not count: it must have failed, or have said
+// nothing else and left no SUMMARY or SKIPPED line.
+func hitLimit(res claudeResult, failed bool) bool {
+	if !limitText.MatchString(res.Result) {
+		return false
+	}
+	_, finished := replyLine(res.Result, "SUMMARY:")
+	_, skipped := replyLine(res.Result, "SKIPPED:")
+	return failed || (!finished && !skipped && len(res.Result) < 200)
+}
+
 // replyLines returns what follows label (e.g. "SKIPPED:") on each line of the
 // session's reply that starts with it. Markdown around the label (bullets,
 // numbering, quotes, headings, emphasis) is ignored, because sessions add it.

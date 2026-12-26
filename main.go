@@ -34,6 +34,7 @@ type Config struct {
 	DryRun          bool
 	MaxUSDGuard     float64
 	AllowBillsAPI   bool
+	AllowExtraUsage bool
 	SkipPermissions bool
 	SkipPreflight   bool
 	Foreground      bool
@@ -190,6 +191,7 @@ func registerRunFlags(fs *flag.FlagSet, cfg *Config, home string) {
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "print usage, auth, and planned jobs; spawn nothing")
 	fs.Float64Var(&cfg.MaxUSDGuard, "max-usd-guard", 0, "abort if reported session cost exceeds this ($); 0 disables")
 	fs.BoolVar(&cfg.AllowBillsAPI, "i-know-this-bills-api", false, "override the refusal when billing-risk env vars are set")
+	fs.BoolVar(&cfg.AllowExtraUsage, "allow-extra-usage", false, "run even though paid extra usage is on for the account (a session that passes 100% is then billed)")
 	fs.BoolVar(&cfg.SkipPermissions, "dangerously-skip-permissions", false, "run sessions unattended with --dangerously-skip-permissions (opt-in)")
 	fs.BoolVar(&cfg.SkipPreflight, "skip-preflight", false, "skip the subscription-metering proof (risk: a hostile env may bill pay-per-token API undetected)")
 	fs.BoolVar(&cfg.Foreground, "foreground", false, "run one real interactive claude session attached to this terminal (permission prompts included) instead of headless -p, so you can watch it before trusting it unattended; forces --jobs 1, refuses --sandbox/--dangerously-skip-permissions/--max-usd-guard, and reports cost as n/a (see 'burn overview')")
@@ -337,6 +339,7 @@ func dryRun(cfg Config, uc *UsageClient) error {
 	}
 	fmt.Printf("5-hour usage      : %.1f%% (resets %s)\n", u.FiveHour.Utilization, u.FiveHour.ResetsAt)
 	fmt.Printf("7-day usage       : %.1f%%\n", u.SevenDay.Utilization)
+	fmt.Printf("paid extra usage  : %s\n", u.extraUsageStatus())
 	fmt.Printf("target            : %.1f%%\n", cfg.Target)
 	if cfg.WeeklyTarget > 0 {
 		fmt.Printf("weekly target     : %.1f%%\n", cfg.WeeklyTarget)
@@ -374,6 +377,9 @@ func doLaunch(cfg Config, uc *UsageClient, store *Store) error {
 	}
 	u, err := uc.Get()
 	if err != nil {
+		return err
+	}
+	if err := checkExtraUsage(u, cfg.AllowExtraUsage); err != nil {
 		return err
 	}
 	if reason := breachMessage(u, cfg.Target, cfg.WeeklyTarget); reason != "" {

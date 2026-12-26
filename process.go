@@ -204,6 +204,9 @@ func cmdProcess(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkExtraUsage(u, pc.Run.AllowExtraUsage); err != nil {
+		return err
+	}
 	if reason := breachMessage(u, pc.Run.Target, pc.Run.WeeklyTarget); reason != "" {
 		return fmt.Errorf("at/over threshold: %s — stop starting sessions", reason)
 	}
@@ -444,6 +447,10 @@ func filterItems(items []WorkItem, done map[string]bool, maxItems int) (picked [
 	return picked, skipped
 }
 
+// maxUsageFailures is how many usage reads in a row may fail before the loop
+// stops: one failure is noise, but without readings no target can be enforced.
+const maxUsageFailures = 3
+
 // stopState is everything the loop checks before starting another item.
 // Separated out and pure so every stop path is unit-testable.
 type stopState struct {
@@ -458,12 +465,20 @@ type stopState struct {
 	Elapsed           time.Duration
 	MaxRuntime        time.Duration
 	StopFileExists    bool
+	UsageFailures     int    // consecutive failed usage reads
+	LimitHit          string // a session's own report that the plan limit is reached
 }
 
 // reason returns a non-empty explanation once the loop must stop.
 func (s stopState) reason() string {
 	if s.StopFileExists {
 		return "stop file present"
+	}
+	if s.LimitHit != "" {
+		return "plan limit reached: " + s.LimitHit
+	}
+	if s.UsageFailures >= maxUsageFailures {
+		return fmt.Sprintf("usage unreadable %d times in a row, targets cannot be enforced", s.UsageFailures)
 	}
 	if s.MaxItems > 0 && s.Processed >= s.MaxItems {
 		return fmt.Sprintf("max-items reached (%d)", s.MaxItems)
@@ -600,6 +615,7 @@ func processDryRun(pc processConfig, uc *UsageClient, query string, picked []Wor
 	if u, err := uc.Get(); err == nil {
 		fmt.Printf("usage now         : 5h %.1f%% / 7d %.1f%% (targets %.1f%% / %.1f%%)\n",
 			u.FiveHour.Utilization, u.SevenDay.Utilization, pc.Run.Target, pc.Run.WeeklyTarget)
+		fmt.Printf("paid extra usage  : %s\n", u.extraUsageStatus())
 	} else {
 		fmt.Printf("usage now         : unavailable: %v\n", err)
 	}
@@ -653,6 +669,8 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 		sem      = make(chan struct{}, pc.Run.Jobs)
 		consecut int
 		started  int
+		unread   int
+		limitHit string
 	)
 
 	for _, it := range picked {
@@ -660,6 +678,11 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 		// and a check made before that wait would miss what the session changed.
 		sem <- struct{}{}
 		u, uErr := uc.Get()
+		if uErr != nil {
+			unread++
+		} else {
+			unread = 0
+		}
 		mu.Lock()
 		st := stopState{
 			Usage:             u,
@@ -673,6 +696,8 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 			Elapsed:           time.Since(d.StartedAt),
 			MaxRuntime:        pc.MaxRuntime,
 			StopFileExists:    fileExists(pc.StopFile),
+			UsageFailures:     unread,
+			LimitHit:          limitHit,
 		}
 		reason := st.reason()
 		mu.Unlock()
@@ -712,11 +737,16 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 			if skippedItem {
 				outcome = "skipped: " + skipReason
 			}
+			limited := hitLimit(res, failed)
+			failed = failed || limited
 			if failed {
 				outcome = "error"
 				if runErr != nil {
 					outcome = "error: " + firstLine(runErr.Error())
 				}
+			}
+			if limited {
+				outcome = "not finished: plan limit reached"
 			}
 
 			store.Write(Record{
@@ -737,7 +767,9 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 			})
 
 			mu.Lock()
-			if failed {
+			if limited {
+				limitHit = firstLine(strings.TrimSpace(res.Result))
+			} else if failed {
 				consecut++
 			} else {
 				consecut = 0
@@ -760,6 +792,9 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 		}(it, mode, goal)
 	}
 	wg.Wait()
+	if d.StopReason == "" && limitHit != "" {
+		d.StopReason = stopState{LimitHit: limitHit}.reason()
+	}
 
 	if after, err := uc.Get(); err == nil {
 		d.UsageAfter, d.AfterOK = after, true
