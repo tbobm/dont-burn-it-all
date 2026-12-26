@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -34,18 +35,25 @@ type claudeResult struct {
 	Result       string  `json:"result"` // the session's final reply
 }
 
-// replyLine returns what follows label (e.g. "SKIPPED:") on the last line of
-// the session's reply that starts with it. Leading markdown emphasis is
-// ignored, because sessions sometimes bold the marker.
-func replyLine(reply, label string) (string, bool) {
-	lines := strings.Split(reply, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimLeft(strings.TrimSpace(lines[i]), "*`_ ")
-		if rest, ok := strings.CutPrefix(line, label); ok {
-			return strings.Trim(rest, "*`_ "), true
-		}
+// replyLines returns what follows label (e.g. "SKIPPED:") on each line of the
+// session's reply that starts with it. Markdown around the label (bullets,
+// numbering, quotes, headings, emphasis) is ignored, because sessions add it.
+func replyLines(reply, label string) []string {
+	re := regexp.MustCompile("(?m)^[ \\t>#*_`+\\-\\d.)]*" + strings.TrimSuffix(label, ":") + "[*_`]*:(.*)$")
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(reply, -1) {
+		out = append(out, strings.Trim(m[1], "*_ \t\r"))
 	}
-	return "", false
+	return out
+}
+
+// replyLine returns the last such line.
+func replyLine(reply, label string) (string, bool) {
+	lines := replyLines(reply, label)
+	if len(lines) == 0 {
+		return "", false
+	}
+	return lines[len(lines)-1], true
 }
 
 // checkHostileEnv returns the names of any billing-risk env vars currently set.

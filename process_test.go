@@ -116,6 +116,30 @@ func TestProcessedKeys(t *testing.T) {
 	}
 }
 
+func TestProcessedKeysLaterSkipReopensItem(t *testing.T) {
+	done := processedKeys([]Record{
+		{Kind: "session", ItemKey: "A", Mode: "enrich"},
+		{Kind: "session", ItemKey: "A", Mode: "implement", Skipped: true},
+	}, "jira")
+	if done["A"] {
+		t.Fatal("a skip after an earlier success must reopen the item")
+	}
+}
+
+func TestReplyLineIgnoresMarkdown(t *testing.T) {
+	for _, line := range []string{
+		"SKIPPED: no AC", "**SKIPPED:** no AC", "**SKIPPED**: no AC", "- SKIPPED: no AC",
+		"## SKIPPED: no AC", "> SKIPPED: no AC", "2. **SKIPPED: no AC**",
+	} {
+		if got, ok := replyLine("Commented.\n\n"+line+"\n", "SKIPPED:"); !ok || got != "no AC" {
+			t.Errorf("%q: got %q, %v", line, got, ok)
+		}
+	}
+	if _, ok := replyLine("I SKIPPED: nothing", "SKIPPED:"); ok {
+		t.Error("the label must start the line")
+	}
+}
+
 func TestFilterItems(t *testing.T) {
 	items := []WorkItem{{Key: "A"}, {Key: "B"}, {Key: "C"}, {Key: "D"}}
 	picked, skipped := filterItems(items, map[string]bool{"B": true}, 2)

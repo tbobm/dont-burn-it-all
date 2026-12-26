@@ -365,14 +365,19 @@ func storeGoal(source, mode string) string {
 
 // processedKeys returns the item keys this source already completed without
 // error, so a re-run — or a weekend run resumed after a laptop sleep — never
-// redoes finished work.
+// redoes finished work. A later skip reopens an item an earlier session finished
+// (say enrich, then implement), and holdUnchangedSkips then decides.
 func processedKeys(records []Record, source string) map[string]bool {
 	done := map[string]bool{}
 	for _, r := range records {
-		if r.Kind != "session" || r.ItemKey == "" || r.IsError || r.Skipped {
+		if r.Kind != "session" || r.ItemKey == "" || r.IsError {
 			continue
 		}
 		if r.ItemSource != "" && r.ItemSource != source {
+			continue
+		}
+		if r.Skipped {
+			delete(done, r.ItemKey)
 			continue
 		}
 		done[r.ItemKey] = true
