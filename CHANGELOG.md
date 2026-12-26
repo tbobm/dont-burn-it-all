@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/tbobm/dont-burn-it-all/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* add --foreground for an attended session before trusting burn unattended ([#33](https://github.com/tbobm/dont-burn-it-all/issues/33)) ([66df87c](https://github.com/tbobm/dont-burn-it-all/commit/66df87c86ab31fac2b114bef3373313cfcd9d904))
+* add burn board, a live page to follow and answer coordinating sessions ([#35](https://github.com/tbobm/dont-burn-it-all/issues/35)) ([a27f9bc](https://github.com/tbobm/dont-burn-it-all/commit/a27f9bcc6882b160fea43ec43d48295dc814cc5c))
+* guard burn against paid extra usage and exhausted limits ([#37](https://github.com/tbobm/dont-burn-it-all/issues/37)) ([a29737a](https://github.com/tbobm/dont-burn-it-all/commit/a29737a71e35ad527a611ac06fff1fbfd61ed197))
+* lead the digest with what needs you and keep the Mac awake ([#38](https://github.com/tbobm/dont-burn-it-all/issues/38)) ([fc95d75](https://github.com/tbobm/dont-burn-it-all/commit/fc95d7501382363c365d3b94180d74fc71e5c870))
+* run each implement item in its own git worktree ([#39](https://github.com/tbobm/dont-burn-it-all/issues/39)) ([60fe503](https://github.com/tbobm/dont-burn-it-all/commit/60fe503dbe01a7b5e61aae62c9f5680d0db29d7b))
+
+
+### Bug Fixes
+
+* stop burn process on time and retry skipped tickets ([#36](https://github.com/tbobm/dont-burn-it-all/issues/36)) ([e7e1d0b](https://github.com/tbobm/dont-burn-it-all/commit/e7e1d0b9609a13dad194da727fb589685b0673c4))
+
 ## [0.4.0](https://github.com/tbobm/dont-burn-it-all/compare/v0.3.0...v0.4.0) (2026-09-09)
 
 
