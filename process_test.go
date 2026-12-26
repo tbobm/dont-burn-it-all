@@ -716,7 +716,7 @@ func TestCheckExtraUsage(t *testing.T) {
 
 func TestDigestPutsWhatNeedsTheReaderFirst(t *testing.T) {
 	out := formatDigest(runDigest{Items: []itemOutcome{
-		{Key: "A", Outcome: "ok", Guesses: replyLines("- GUESS: owned by billing\n**GUESS: no migration**\nSUMMARY: x", "GUESS:")},
+		{Key: "A", Outcome: "ok", Guesses: replyLines("- GUESS: owned by billing\nGUESS: none\nGUESS:\n**GUESS: no migration**\nSUMMARY: x", "GUESS:")},
 		{Key: "B", Outcome: "skipped", Question: "Which region? I would pick eu-west-3."},
 	}})
 	last := -1

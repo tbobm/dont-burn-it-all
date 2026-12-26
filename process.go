@@ -92,8 +92,8 @@ Constraints:
 - If the item is already well specified, post a short comment saying so and
   listing only what you would still clarify. Do not pad it.
 
-Finish your reply with one line GUESS: <claim> per claim you marked (guess), then
-one line: SUMMARY: <what you added, in under 20 words>.`
+Finish your reply with one line GUESS: <claim> per claim you marked (guess), or
+none if there are no guesses, then one line: SUMMARY: <what you added, in under 20 words>.`
 
 // implementPrompt attempts a scoped change and opens a draft PR. Every
 // guardrail lives in the prompt text because the session, not burn, holds the
@@ -106,9 +106,9 @@ Steps:
 1. Read the full item: run "acli jira workitem view {{.Key}}".
 2. Judge whether it is scoped well enough to implement without guessing. If it
    is NOT, stop: post a comment on {{.Key}} with acli explaining exactly what
-   is missing, and finish with one line, SKIPPED: <the question that blocks you,
-   and the answer you would recommend>, instead of the SUMMARY line below. Do
-   not write any code.
+   is missing, and write no code. Finish with this line instead of the SUMMARY
+   line below, with the question and your recommended answer both on it:
+   SKIPPED: <the question that blocks you> Recommended: <your answer>
 3. If it is, create a branch named claude/{{.Key}}-<short-slug>, make the
    smallest change that satisfies the item, and add or update tests.
 4. Run the repository's own checks (its lint, vet, build, and test commands) and
@@ -588,6 +588,9 @@ func formatDigest(d runDigest) string {
 			fmt.Fprintf(&waiting, "- %s: %s\n", it.Key, it.Question)
 		}
 		for _, g := range it.Guesses {
+			if g == "" || strings.EqualFold(strings.Trim(g, "."), "none") {
+				continue
+			}
 			fmt.Fprintf(&guesses, "- %s: %s\n", it.Key, g)
 		}
 	}
@@ -832,6 +835,9 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 			})
 			mu.Unlock()
 
+			if skippedItem {
+				outcome += ": " + skipReason
+			}
 			fmt.Printf("done %s (%s): %s, %d turn(s)\n", it.Key, mode, outcome, res.NumTurns)
 			if pc.NotifyEach {
 				notifyItem(fmt.Sprintf("%s %s: %s", it.Key, mode, outcome), pc.Source, it, mode)
