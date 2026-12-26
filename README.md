@@ -148,7 +148,8 @@ retried once the item has been edited. `--redo` overrides both.
 prompts carry their guardrails — draft PRs only, never push to the default branch, never merge,
 never force-push, comment instead of guessing on an underspecified item.
 `--prompt-template FILE` replaces them with a `text/template` over `.Key .Summary .Status
-.Labels .Source .Mode .Repo`.
+.Labels .Source .Mode .Repo`. A custom template has to ask for `SKIPPED: <question>` and
+`GUESS: <claim>` lines itself, or the digest cannot list them.
 
 ### `burn process` flags
 
@@ -168,6 +169,10 @@ never force-push, comment instead of guessing on an underspecified item.
 
 Plus the whole `burn run` flag set. Every threshold is re-checked **before each item**, not only
 at launch, and the stop reason lands in the digest — so "why only 3 of 6" always has an answer.
+The digest opens with "Waiting on you" (items a session skipped, with its question and suggested
+answer) and "Guesses to check" (claims it could not confirm). On macOS the run also prevents idle
+sleep; closing the lid still sleeps.
+
 A run also stops when a session reports the plan limit (that item is retried next time), or when
 usage cannot be read 3 times in a row. `--foreground` sessions return no reply to read, so neither
 the plan limit nor `SKIPPED:` is detected there.

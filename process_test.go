@@ -589,7 +589,7 @@ func TestProcessItemsSeesWhatTheRunningItemChanged(t *testing.T) {
 func TestProcessItemsRecordsASkip(t *testing.T) {
 	pc, uc, store := fakeClaude(t, "cat <<'EOF'\n"+`{"result":"Commented.\n\n**SKIPPED: no acceptance criteria**"}`+"\nEOF\n")
 	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "A"}}, 0, "")
-	if err != nil || len(d.Items) != 1 || d.Items[0].Outcome != "skipped: no acceptance criteria" {
+	if err != nil || len(d.Items) != 1 || d.Items[0].Outcome != "skipped" || d.Items[0].Question != "no acceptance criteria" {
 		t.Fatalf("got %+v, err %v", d.Items, err)
 	}
 	if d.errors() != 0 {
@@ -711,5 +711,23 @@ func TestCheckExtraUsage(t *testing.T) {
 		if got := parse(s).extraUsageStatus(); got != "not reported" {
 			t.Fatalf("%s: got %q", s, got)
 		}
+	}
+}
+
+func TestDigestPutsWhatNeedsTheReaderFirst(t *testing.T) {
+	out := formatDigest(runDigest{Items: []itemOutcome{
+		{Key: "A", Outcome: "ok", Guesses: replyLines("- GUESS: owned by billing\nGUESS: none\nGUESS:\n**GUESS: no migration**\nSUMMARY: x", "GUESS:")},
+		{Key: "B", Outcome: "skipped", Question: "Which region? I would pick eu-west-3."},
+	}})
+	last := -1
+	for _, want := range []string{"## Waiting on you\n\n- B: Which region?", "## Guesses to check\n\n- A: owned by billing\n- A: no migration\n", "| A | "} {
+		i := strings.Index(out, want)
+		if i <= last {
+			t.Fatalf("%q missing or out of order:\n%s", want, out)
+		}
+		last = i
+	}
+	if out := formatDigest(runDigest{Items: []itemOutcome{{Key: "A", Outcome: "ok"}}}); strings.Contains(out, "##") {
+		t.Fatalf("empty sections must be left out:\n%s", out)
 	}
 }
