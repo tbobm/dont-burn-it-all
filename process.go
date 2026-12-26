@@ -522,6 +522,7 @@ type itemOutcome struct {
 	CostUSD    float64
 	Foreground bool
 	Question   string   // why the session skipped the item
+	Kept       string   // worktree with unsaved work
 	Guesses    []string // claims the session could not confirm
 }
 
@@ -586,6 +587,9 @@ func formatDigest(d runDigest) string {
 	for _, it := range d.Items {
 		if it.Question != "" {
 			fmt.Fprintf(&waiting, "- %s: %s\n", it.Key, it.Question)
+		}
+		if it.Kept != "" {
+			fmt.Fprintf(&waiting, "- %s: unsaved work kept in %s\n", it.Key, firstLine(it.Kept))
 		}
 		for _, g := range it.Guesses {
 			if g == "" || strings.EqualFold(strings.Trim(g, "."), "none") {
@@ -675,6 +679,36 @@ func processDryRun(pc processConfig, uc *UsageClient, query string, picked []Wor
 	}
 	fmt.Printf("\n--- prompt for %s ---\n%s\n", picked[0].Key, goal)
 	return nil
+}
+
+// runItem runs one item's session. Host-mode implement work gets a worktree of
+// its own. A sandbox mounts --repo itself, because a worktree's .git points
+// outside the mount, and enrich never touches the repo.
+func runItem(pc processConfig, token string, it WorkItem, mode, goal, tmplText string) (res claudeResult, err error) {
+	if mode != modeImplement || pc.Run.Sandbox || pc.Run.Repo == "" {
+		return runClaude(pc.Run, token, goal)
+	}
+	repo := pc.Run.Repo
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return claudeResult{}, err
+	}
+	// Not under ~/.claude, where Claude Code restricts writes.
+	dir, base, err := addWorktree(repo, filepath.Join(home, ".burn", "worktrees"), it.Key)
+	if err != nil {
+		return claudeResult{}, err
+	}
+	defer func() {
+		if err := removeWorktree(repo, dir, base); err != nil {
+			res.Kept = fmt.Sprintf("%s: %v", dir, err)
+			fmt.Println("kept worktree " + res.Kept)
+		}
+	}()
+	pc.Run.Repo, pc.Run.Workdir = dir, dir
+	if _, goal, err = goalFor(pc, it, tmplText); err != nil {
+		return claudeResult{}, err
+	}
+	return runClaude(pc.Run, token, goal)
 }
 
 // keepAwake stops a Mac from idle-sleeping until this process exits. It is
@@ -770,7 +804,7 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 
 			fmt.Printf("start %s (%s): %s\n", it.Key, mode, it.Summary)
 			start := time.Now().UTC()
-			res, runErr := runClaude(itemCfg, uc.Token(), goal)
+			res, runErr := runItem(pc, uc.Token(), it, mode, goal, tmplText)
 			failed := runErr != nil || res.IsError
 			outcome := "ok"
 			skipReason, skippedItem := replyLine(res.Result, "SKIPPED:")
@@ -831,6 +865,7 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 				CostUSD:    res.TotalCostUSD,
 				Foreground: itemCfg.Foreground,
 				Question:   skipReason,
+				Kept:       res.Kept,
 				Guesses:    replyLines(res.Result, "GUESS:"),
 			})
 			mu.Unlock()

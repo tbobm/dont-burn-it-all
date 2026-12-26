@@ -33,6 +33,7 @@ type claudeResult struct {
 	NumTurns     int     `json:"num_turns"`
 	SessionID    string  `json:"session_id"`
 	Result       string  `json:"result"` // the session's final reply
+	Kept         string  `json:"-"`      // worktree left behind, and why
 }
 
 // limitText matches how Claude Code words an exhausted plan limit, such as
