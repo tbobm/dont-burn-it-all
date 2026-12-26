@@ -88,8 +88,9 @@ deliberately and tell the user what each one means:
 
 For `implement`, prefer `--sandbox --repo ~/code/myrepo`: writes happen in a Docker sandbox
 instead of the user's checkout. It needs `docker` + `osb` + the image (`just build-sandbox-image`)
-and supports one job at a time. Without `--sandbox`, unattended sessions write directly in the
-real repository — say that out loud before running it.
+and supports one job at a time. Without `--sandbox`, each item runs in its own git worktree, so
+the user's checkout is left alone, but the session still has the user's full access to the
+machine — say that out loud before running it.
 
 Already-processed tickets are skipped automatically (the JSONL store remembers item keys), so a
 resumed or repeated run never redoes finished work. `--redo` overrides that.

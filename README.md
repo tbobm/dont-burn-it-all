@@ -179,7 +179,12 @@ the plan limit nor `SKIPPED:` is detected there.
 
 A real run requires `--dangerously-skip-permissions`: a headless session that hits a permission
 prompt hangs forever, so `burn process` refuses rather than stalling at 2am. Pair it with
-`--sandbox --repo <path>` to keep `implement` writes out of your checkout.
+`--sandbox --repo <path>` to isolate `implement` sessions from your machine.
+
+Without `--sandbox`, each `implement` item runs in its own git worktree under
+`~/.burn/worktrees/`, started from the remote's default branch, so your checkout is left
+alone. Gitignored files such as `.env` are not in it. The worktree is removed after the session,
+unless it holds uncommitted files or commits on no branch.
 
 ## `burn overview`
 

@@ -677,6 +677,34 @@ func processDryRun(pc processConfig, uc *UsageClient, query string, picked []Wor
 	return nil
 }
 
+// runItem runs one item's session. Host-mode implement work gets a worktree of
+// its own; a sandbox already isolates the repo, and enrich never touches it.
+func runItem(pc processConfig, token string, it WorkItem, mode, goal, tmplText string) (claudeResult, error) {
+	if mode != modeImplement || pc.Run.Sandbox || pc.Run.Repo == "" {
+		return runClaude(pc.Run, token, goal)
+	}
+	repo := pc.Run.Repo
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return claudeResult{}, err
+	}
+	// Not under ~/.claude, where Claude Code restricts writes.
+	dir, base, err := addWorktree(repo, filepath.Join(home, ".burn", "worktrees"), it.Key)
+	if err != nil {
+		return claudeResult{}, err
+	}
+	defer func() {
+		if err := removeWorktree(repo, dir, base); err != nil {
+			fmt.Printf("kept worktree %s: %v\n", dir, err)
+		}
+	}()
+	pc.Run.Repo, pc.Run.Workdir = dir, dir
+	if _, goal, err = goalFor(pc, it, tmplText); err != nil {
+		return claudeResult{}, err
+	}
+	return runClaude(pc.Run, token, goal)
+}
+
 // keepAwake stops a Mac from idle-sleeping until this process exits. It is
 // best effort, and closing the lid still sleeps.
 func keepAwake() {
@@ -770,7 +798,7 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 
 			fmt.Printf("start %s (%s): %s\n", it.Key, mode, it.Summary)
 			start := time.Now().UTC()
-			res, runErr := runClaude(itemCfg, uc.Token(), goal)
+			res, runErr := runItem(pc, uc.Token(), it, mode, goal, tmplText)
 			failed := runErr != nil || res.IsError
 			outcome := "ok"
 			skipReason, skippedItem := replyLine(res.Result, "SKIPPED:")
