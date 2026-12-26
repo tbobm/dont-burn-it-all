@@ -35,8 +35,9 @@ type claudeResult struct {
 	Result       string  `json:"result"` // the session's final reply
 }
 
-// limitText matches how Claude Code reports an exhausted plan limit.
-var limitText = regexp.MustCompile(`(?i)hit your (?:[\w-]+ ){0,3}limit|\b(?:usage|session|hour|weekly) limit reached`)
+// limitText matches the two ways Claude Code words an exhausted plan limit:
+// "You've hit your session limit" and "Claude usage limit reached".
+var limitText = regexp.MustCompile(`(?im)you.ve hit your [^.\n]*limit|^[^.\n]{0,40}limit reached`)
 
 // hitLimit reports whether the session ended on the plan limit. A session that
 // merely wrote about limits does not count: it must have failed, or have said
