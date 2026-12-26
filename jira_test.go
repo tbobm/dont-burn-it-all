@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseAcliSearchOutput(t *testing.T) {
 	data := []byte(`[
@@ -164,3 +167,13 @@ func TestResolveQueryRequiresRawForSourcesWithoutABuilder(t *testing.T) {
 type stubSource struct{}
 
 func (stubSource) ListItems(string) ([]WorkItem, error) { return nil, nil }
+
+func TestChangedSinceJQL(t *testing.T) {
+	got, err := changedSinceJQL("DEMO-1", 90*time.Minute)
+	if want := `key = "DEMO-1" AND updated >= -89m`; err != nil || got != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+	if got, _ := changedSinceJQL("DEMO-1", 10*time.Second); got != `key = "DEMO-1" AND updated >= -0m` {
+		t.Fatalf("got %q", got)
+	}
+}

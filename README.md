@@ -134,7 +134,8 @@ burn process jira --project SUDS --label claude-ready --mode enrich --jobs 2 \
 
 Selection uses `--project` / `--label` / `--status` (compiled to JQL and printed as the `query:`
 line) or a raw `--query "<JQL>"`. Items already completed in the store are skipped, so a repeated
-or resumed run never redoes work; `--redo` overrides that.
+or resumed run never redoes work. An item its session declined as underspecified (`SKIPPED:`) is
+retried once the item has been edited. `--redo` overrides both.
 
 | Mode | Each session | Needs |
 |---|---|---|

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -519,4 +520,102 @@ func TestFormatDigestEscapesPipesInOutcome(t *testing.T) {
 		}
 	}
 	t.Fatal("no row for DEMO-1 in digest")
+}
+
+// fakeClaude puts a `claude` on PATH that runs script, and returns a config
+// and usage client that let processItems run offline.
+func fakeClaude(t *testing.T, script string) (processConfig, *UsageClient, *Store) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pc := processConfig{Source: "jira", Mode: modeEnrich, MaxItems: 9, MaxErrors: 2, StopFile: filepath.Join(dir, "STOP")}
+	pc.Run = Config{Jobs: 1, Target: 80, Workdir: dir, Store: filepath.Join(dir, "store.jsonl")}
+	store, err := openStore(pc.Run.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return pc, &UsageClient{token: "t", hasCad: true, last: time.Now()}, store
+}
+
+func TestProcessItemsSeesWhatTheRunningItemChanged(t *testing.T) {
+	items := []WorkItem{{Key: "A"}, {Key: "B"}, {Key: "C"}, {Key: "D"}}
+
+	t.Run("stop file", func(t *testing.T) {
+		pc, uc, store := fakeClaude(t, "sleep 0.2; touch \"$(dirname \"$0\")/STOP\"; echo '{}'\n")
+		d, err := processItems(pc, uc, store, "q", items, 0, "")
+		if err != nil || len(d.Items) != 1 || d.StopReason != "stop file present" {
+			t.Fatalf("got %d item(s), stop %q, err %v; want 1 item stopped by the file", len(d.Items), d.StopReason, err)
+		}
+	})
+
+	t.Run("max errors", func(t *testing.T) {
+		pc, uc, store := fakeClaude(t, "sleep 0.2; echo '{\"is_error\":true}'\n")
+		d, err := processItems(pc, uc, store, "q", items, 0, "")
+		if err != nil || len(d.Items) != 2 {
+			t.Fatalf("got %d item(s), err %v; want exactly --max-errors 2", len(d.Items), err)
+		}
+	})
+}
+
+func TestProcessItemsRecordsASkip(t *testing.T) {
+	pc, uc, store := fakeClaude(t, "cat <<'EOF'\n"+`{"result":"Commented.\n\n**SKIPPED: no acceptance criteria**"}`+"\nEOF\n")
+	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "A"}}, 0, "")
+	if err != nil || len(d.Items) != 1 || d.Items[0].Outcome != "skipped: no acceptance criteria" {
+		t.Fatalf("got %+v, err %v", d.Items, err)
+	}
+	if d.errors() != 0 {
+		t.Fatal("a skipped item is not an error")
+	}
+	records, err := loadRecords(pc.Run.Store)
+	if err != nil || len(records) != 1 || !records[0].Skipped {
+		t.Fatalf("got %+v, err %v", records, err)
+	}
+	if processedKeys(records, "jira")["A"] {
+		t.Fatal("a skipped item is not finished work")
+	}
+}
+
+// changeSource says which keys changed; "bad" cannot be read.
+type changeSource struct {
+	stubSource
+	changed map[string]bool
+}
+
+func (s changeSource) ChangedSince(key string, _ time.Time) (bool, error) {
+	if key == "bad" {
+		return false, fmt.Errorf("unreadable")
+	}
+	return s.changed[key], nil
+}
+
+func TestHoldUnchangedSkips(t *testing.T) {
+	ts := "2026-12-01T10:00:00Z"
+	at := skippedAt([]Record{
+		{Kind: "session", ItemKey: "edited", Skipped: true, TS: ts},
+		{Kind: "session", ItemKey: "same", Skipped: true, TS: ts},
+		{Kind: "session", ItemKey: "bad", Skipped: true, TS: ts},
+		{Kind: "session", ItemKey: "later-done", Skipped: true, TS: ts},
+		{Kind: "session", ItemKey: "later-done", TS: ts},
+	}, "jira")
+	if _, ok := at["later-done"]; ok {
+		t.Fatal("a later success replaces the skip")
+	}
+	done := map[string]bool{}
+	items := []WorkItem{{Key: "edited"}, {Key: "same"}, {Key: "bad"}, {Key: "new"}}
+	holdUnchangedSkips(changeSource{changed: map[string]bool{"edited": true}}, items, at, done)
+	if done["edited"] || done["new"] || !done["same"] || !done["bad"] {
+		t.Fatalf("got %v, want only same and bad held", done)
+	}
+}
+
+func TestProcessItemsFinishedWorkIsNotASkip(t *testing.T) {
+	pc, uc, store := fakeClaude(t, "cat <<'EOF'\n"+`{"result":"SKIPPED: e2e tests, no docker\n- SKIPPED: lint\nSUMMARY: https://example.com/pull/9"}`+"\nEOF\n")
+	d, err := processItems(pc, uc, store, "q", []WorkItem{{Key: "A"}}, 0, "")
+	if err != nil || len(d.Items) != 1 || d.Items[0].Outcome != "ok" {
+		t.Fatalf("got %+v, err %v", d.Items, err)
+	}
 }

@@ -31,6 +31,21 @@ type claudeResult struct {
 	IsError      bool    `json:"is_error"`
 	NumTurns     int     `json:"num_turns"`
 	SessionID    string  `json:"session_id"`
+	Result       string  `json:"result"` // the session's final reply
+}
+
+// replyLine returns what follows label (e.g. "SKIPPED:") on the last line of
+// the session's reply that starts with it. Leading markdown emphasis is
+// ignored, because sessions sometimes bold the marker.
+func replyLine(reply, label string) (string, bool) {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimLeft(strings.TrimSpace(lines[i]), "*`_ ")
+		if rest, ok := strings.CutPrefix(line, label); ok {
+			return strings.Trim(rest, "*`_ "), true
+		}
+	}
+	return "", false
 }
 
 // checkHostileEnv returns the names of any billing-risk env vars currently set.

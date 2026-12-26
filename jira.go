@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"time"
 )
 
 // jiraSource lists Jira issues via the `acli` CLI (Atlassian CLI), reusing
@@ -48,6 +49,28 @@ func (jiraSource) ListItems(jql string) ([]WorkItem, error) {
 		return nil, fmt.Errorf("acli jira workitem search failed: %w", err)
 	}
 	return parseAcliSearchOutput(out)
+}
+
+// ChangedSince reports whether the issue was updated after t.
+func (s jiraSource) ChangedSince(key string, t time.Time) (bool, error) {
+	jql, err := changedSinceJQL(key, time.Since(t))
+	if err != nil {
+		return false, err
+	}
+	items, err := s.ListItems(jql)
+	return len(items) > 0, err
+}
+
+// changedSinceJQL uses a relative date because JQL reads absolute ones in the
+// Jira user's timezone, which burn does not know. JQL works in whole minutes,
+// so the window is cut by one: otherwise the comment the skipping session
+// itself posted could count as an edit.
+func changedSinceJQL(key string, ago time.Duration) (string, error) {
+	v, err := jqlValue("key", key)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("key = %s AND updated >= -%dm", v, max(int(ago.Minutes())-1, 0)), nil
 }
 
 // BuildQuery compiles burn's generic --project/--label/--status shorthand into

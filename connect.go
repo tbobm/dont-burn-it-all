@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // WorkItem is one item returned by a connected data source.
@@ -36,6 +37,13 @@ type Source interface {
 // still works — callers then require a raw query.
 type QueryBuilder interface {
 	BuildQuery(q ItemQuery) (string, error)
+}
+
+// ChangeChecker is the optional half of a Source that knows whether an item
+// changed after a point in time. `burn process` uses it to retry an item a
+// session skipped only once someone has edited it.
+type ChangeChecker interface {
+	ChangedSince(key string, t time.Time) (bool, error)
 }
 
 // sources maps a `burn connect <name>` / `burn process <name>` argument to its
