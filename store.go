@@ -27,6 +27,7 @@ type Record struct {
 	CostUSD        float64 `json:"cost_usd,omitempty"`
 	NumTurns       int     `json:"num_turns,omitempty"`
 	IsError        bool    `json:"is_error,omitempty"`
+	Skipped        bool    `json:"skipped,omitempty"` // the session declined the item (SKIPPED: reply)
 	Foreground     bool    `json:"foreground,omitempty"`
 	FiveHourBefore float64 `json:"five_hour_before,omitempty"`
 	FiveHourAfter  float64 `json:"five_hour_after,omitempty"`

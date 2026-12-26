@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,28 @@ type claudeResult struct {
 	IsError      bool    `json:"is_error"`
 	NumTurns     int     `json:"num_turns"`
 	SessionID    string  `json:"session_id"`
+	Result       string  `json:"result"` // the session's final reply
+}
+
+// replyLines returns what follows label (e.g. "SKIPPED:") on each line of the
+// session's reply that starts with it. Markdown around the label (bullets,
+// numbering, quotes, headings, emphasis) is ignored, because sessions add it.
+func replyLines(reply, label string) []string {
+	re := regexp.MustCompile("(?m)^[ \\t>#*_`+\\-\\d.)]*" + strings.TrimSuffix(label, ":") + "[*_`]*:(.*)$")
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(reply, -1) {
+		out = append(out, strings.Trim(m[1], "*_ \t\r"))
+	}
+	return out
+}
+
+// replyLine returns the last such line.
+func replyLine(reply, label string) (string, bool) {
+	lines := replyLines(reply, label)
+	if len(lines) == 0 {
+		return "", false
+	}
+	return lines[len(lines)-1], true
 }
 
 // checkHostileEnv returns the names of any billing-risk env vars currently set.

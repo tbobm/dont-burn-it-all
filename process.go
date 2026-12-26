@@ -98,7 +98,8 @@ Steps:
 1. Read the full item: run "acli jira workitem view {{.Key}}".
 2. Judge whether it is scoped well enough to implement without guessing. If it
    is NOT, stop: post a comment on {{.Key}} with acli explaining exactly what
-   is missing, and finish with SKIPPED: <reason>. Do not write any code.
+   is missing, and finish with one line, SKIPPED: <reason>, instead of the
+   SUMMARY line below. Do not write any code.
 3. If it is, create a branch named claude/{{.Key}}-<short-slug>, make the
    smallest change that satisfies the item, and add or update tests.
 4. Run the repository's own checks (its lint, vet, build, and test commands) and
@@ -114,7 +115,7 @@ Hard constraints — violating any of these is a failed session:
 - Do not change the item's status or assignee.
 - Do not touch unrelated files, dependencies, or CI configuration.
 
-Finish your reply with one line: SUMMARY: <pull request URL, or why you skipped>.`
+Finish your reply with one line: SUMMARY: <pull request URL>.`
 
 // cmdProcess implements `burn process <source> [flags]`.
 func cmdProcess(args []string) error {
@@ -175,6 +176,7 @@ func cmdProcess(args []string) error {
 	done := map[string]bool{}
 	if !pc.Redo {
 		done = processedKeys(records, pc.Source)
+		holdUnchangedSkips(src, items, skippedAt(records, pc.Source), done)
 	}
 	picked, skipped := filterItems(items, done, pc.MaxItems)
 
@@ -363,7 +365,8 @@ func storeGoal(source, mode string) string {
 
 // processedKeys returns the item keys this source already completed without
 // error, so a re-run — or a weekend run resumed after a laptop sleep — never
-// redoes finished work.
+// redoes finished work. A later skip reopens an item an earlier session finished
+// (say enrich, then implement), and holdUnchangedSkips then decides.
 func processedKeys(records []Record, source string) map[string]bool {
 	done := map[string]bool{}
 	for _, r := range records {
@@ -373,9 +376,55 @@ func processedKeys(records []Record, source string) map[string]bool {
 		if r.ItemSource != "" && r.ItemSource != source {
 			continue
 		}
+		if r.Skipped {
+			delete(done, r.ItemKey)
+			continue
+		}
 		done[r.ItemKey] = true
 	}
 	return done
+}
+
+// skippedAt returns when each item was last skipped by its session, for items
+// whose latest finished session was a skip.
+func skippedAt(records []Record, source string) map[string]time.Time {
+	at := map[string]time.Time{}
+	for _, r := range records {
+		if r.Kind != "session" || r.ItemKey == "" || r.IsError || (r.ItemSource != "" && r.ItemSource != source) {
+			continue
+		}
+		ts, err := time.Parse(time.RFC3339, r.TS)
+		if !r.Skipped || err != nil {
+			delete(at, r.ItemKey)
+			continue
+		}
+		at[r.ItemKey] = ts
+	}
+	return at
+}
+
+// holdUnchangedSkips marks a skipped item as done until it has been edited, so
+// a nightly run retries a clarified ticket but does not post the same "what is
+// missing" comment every night. An item whose changes cannot be read stays
+// held; --redo overrides that.
+func holdUnchangedSkips(src Source, items []WorkItem, at map[string]time.Time, done map[string]bool) {
+	cc, ok := src.(ChangeChecker)
+	for _, it := range items {
+		ts, skipped := at[it.Key]
+		if !skipped || done[it.Key] {
+			continue
+		}
+		changed := false
+		if ok {
+			var err error
+			if changed, err = cc.ChangedSince(it.Key, ts); err != nil {
+				fmt.Fprintf(os.Stderr, "burn: cannot tell whether skipped %s changed, leaving it out: %v\n", it.Key, err)
+			}
+		}
+		if !changed {
+			done[it.Key] = true
+		}
+	}
 }
 
 // filterItems drops already-done items and caps the rest at maxItems,
@@ -465,11 +514,11 @@ type runDigest struct {
 	Weekly      float64
 }
 
-// errors counts failed items.
+// errors counts failed items. A skipped item is a session that did its job.
 func (d runDigest) errors() int {
 	n := 0
 	for _, it := range d.Items {
-		if it.Outcome != "ok" {
+		if strings.HasPrefix(it.Outcome, "error") {
 			n++
 		}
 	}
@@ -607,6 +656,9 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 	)
 
 	for _, it := range picked {
+		// Take the slot before checking: waiting for it can last a whole session,
+		// and a check made before that wait would miss what the session changed.
+		sem <- struct{}{}
 		u, uErr := uc.Get()
 		mu.Lock()
 		st := stopState{
@@ -626,14 +678,17 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 		mu.Unlock()
 		if reason != "" {
 			d.StopReason = reason
+			<-sem
 			break
 		}
 
 		mode, goal, err := goalFor(pc, it, tmplText)
 		if err != nil {
+			wg.Wait()
 			return d, err
 		}
 		if !claimItem(pc, it, mode) {
+			<-sem
 			fmt.Printf("skip %s: claim command refused it\n", it.Key)
 			continue
 		}
@@ -641,7 +696,6 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 		started++
 		itemCfg := pc.Run
 		wg.Add(1)
-		sem <- struct{}{}
 		go func(it WorkItem, mode, goal string) {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -651,6 +705,13 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 			res, runErr := runClaude(itemCfg, uc.Token(), goal)
 			failed := runErr != nil || res.IsError
 			outcome := "ok"
+			skipReason, skippedItem := replyLine(res.Result, "SKIPPED:")
+			// A finished item may still mention a skipped step.
+			_, finished := replyLine(res.Result, "SUMMARY:")
+			skippedItem = skippedItem && !finished && !failed
+			if skippedItem {
+				outcome = "skipped: " + skipReason
+			}
 			if failed {
 				outcome = "error"
 				if runErr != nil {
@@ -670,6 +731,7 @@ func processItems(pc processConfig, uc *UsageClient, store *Store, query string,
 				CostUSD:        res.TotalCostUSD,
 				NumTurns:       res.NumTurns,
 				IsError:        failed,
+				Skipped:        skippedItem,
 				FiveHourBefore: before.FiveHour.Utilization,
 				Foreground:     itemCfg.Foreground,
 			})
