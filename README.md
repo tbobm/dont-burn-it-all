@@ -169,7 +169,8 @@ never force-push, comment instead of guessing on an underspecified item.
 Plus the whole `burn run` flag set. Every threshold is re-checked **before each item**, not only
 at launch, and the stop reason lands in the digest — so "why only 3 of 6" always has an answer.
 A run also stops when a session reports the plan limit (that item is retried next time), or when
-usage cannot be read 3 times in a row.
+usage cannot be read 3 times in a row. `--foreground` sessions return no reply to read, so neither
+the plan limit nor `SKIPPED:` is detected there.
 
 A real run requires `--dangerously-skip-permissions`: a headless session that hits a permission
 prompt hangs forever, so `burn process` refuses rather than stalling at 2am. Pair it with

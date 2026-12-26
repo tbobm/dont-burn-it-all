@@ -668,6 +668,12 @@ func TestHitLimit(t *testing.T) {
 		{"Claude usage limit reached", true, true},
 		{"SUMMARY: fixed the 'usage limit reached' banner", false, false},
 		{"Ran out of turns", true, false},
+		{"You're out of extra usage", false, true},
+		{"You've reached your Fable limit", false, true},
+		{"5-hour limit reached", true, true},
+		{"Context limit reached", true, false},
+		{"API Error: Rate limit reached", true, false},
+		{"SKIPPED: what happens once the weekly limit reached?\nSKIPPED: You've hit your limit is unspecified", false, false},
 	} {
 		if got := hitLimit(claudeResult{Result: c.text}, c.failed); got != c.want {
 			t.Errorf("%q failed=%v: got %v", c.text, c.failed, got)
@@ -698,6 +704,12 @@ func TestCheckExtraUsage(t *testing.T) {
 	for _, s := range []string{`{}`, `{"extra_usage":null}`, `{"extra_usage":{"is_enabled":false}}`} {
 		if err := checkExtraUsage(parse(s), false); err != nil {
 			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	// A renamed field must not read as a reassuring "off".
+	for _, s := range []string{`{}`, `{"extra_usage":{}}`, `{"extra_usage":{"is_enabled":null}}`} {
+		if got := parse(s).extraUsageStatus(); got != "not reported" {
+			t.Fatalf("%s: got %q", s, got)
 		}
 	}
 }
